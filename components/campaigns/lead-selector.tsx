@@ -19,7 +19,14 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table"
-import { Folder, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select"
+import { Folder, ChevronLeft, ChevronRight, Loader2, CheckCircle2 } from "lucide-react"
 import { getLeadsForSelector } from "@/lib/actions/campaigns"
 import { supabase } from "@/lib/supabase"
 import { cn } from "@/lib/utils"
@@ -29,7 +36,7 @@ import { ptBR } from "date-fns/locale"
 interface LeadSelectorProps {
     open: boolean
     onOpenChange: (open: boolean) => void
-    onConfirm: (selectedIds: string[], folderNameForMeta: string) => void
+    onConfirm: (selectedIds: string[], folderNameForMeta: string, selectAll: boolean, messageFilter: 'all' | 'sent' | 'unanswered') => void
     initialFolder?: string
     initialSelectedIds?: string[]
     lockedIds?: Set<string>
@@ -43,6 +50,8 @@ interface FolderStat {
 export function LeadSelector({ open, onOpenChange, onConfirm, initialFolder, initialSelectedIds, lockedIds }: LeadSelectorProps) {
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
     const [currentFolder, setCurrentFolder] = useState(initialFolder || "Todas")
+    const [messageFilter, setMessageFilter] = useState<'all' | 'sent' | 'unanswered'>('all')
+    const [selectAllFolder, setSelectAllFolder] = useState(false)
 
     const [leads, setLeads] = useState<any[]>([])
     const [totalLeads, setTotalLeads] = useState(0)
@@ -80,7 +89,7 @@ export function LeadSelector({ open, onOpenChange, onConfirm, initialFolder, ini
                 const stats: FolderStat[] = [{ name: "Todas", count: 0 }, { name: "Sem pasta", count: 0 }]
 
                 if (folderList) {
-                    folderList.forEach(f => stats.push({ name: f.name, count: 0 }))
+                    folderList.forEach((f: { name: string }) => stats.push({ name: f.name, count: 0 }))
                 }
 
                 setFolders(stats)
@@ -89,17 +98,17 @@ export function LeadSelector({ open, onOpenChange, onConfirm, initialFolder, ini
         }
     }, [open])
 
-    // Fetch Leads when page/folder changes
+    // Fetch Leads when page/folder/filter changes
     useEffect(() => {
         if (open) {
             fetchLeads()
         }
-    }, [open, page, currentFolder])
+    }, [open, page, currentFolder, messageFilter])
 
     const fetchLeads = async () => {
         setLoading(true)
         try {
-            const { leads, total } = await getLeadsForSelector(page, pageSize, currentFolder)
+            const { leads, total } = await getLeadsForSelector(page, pageSize, currentFolder, messageFilter)
             setLeads(leads)
             setTotalLeads(total)
         } catch (error) {
@@ -133,10 +142,11 @@ export function LeadSelector({ open, onOpenChange, onConfirm, initialFolder, ini
         if (checked) newSelected.add(id)
         else newSelected.delete(id)
         setSelectedIds(newSelected)
+        if (selectAllFolder && !checked) setSelectAllFolder(false) // Desmascarar se usuário desmarcar um
     }
 
     const handleConfirm = () => {
-        onConfirm(Array.from(selectedIds), currentFolder)
+        onConfirm(Array.from(selectedIds), currentFolder, selectAllFolder, messageFilter)
         onOpenChange(false)
     }
 
@@ -158,11 +168,38 @@ export function LeadSelector({ open, onOpenChange, onConfirm, initialFolder, ini
                 <div className="flex flex-col flex-1 overflow-hidden bg-black/20">
                     {/* Folder Tabs (Restored Size) */}
                     <div className="px-6 py-3 border-b border-white/5 bg-white/5">
+                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
+                            <div className="flex items-center gap-4">
+                                <Select value={messageFilter} onValueChange={(val: any) => { setMessageFilter(val); setPage(1); }}>
+                                    <SelectTrigger className="w-[180px] bg-black/40 border-white/10">
+                                        <SelectValue placeholder="Status da Mensagem" />
+                                    </SelectTrigger>
+                                    <SelectContent className="bg-[#0A0A0C] border-white/10">
+                                        <SelectItem value="all">Todos os Leads</SelectItem>
+                                        <SelectItem value="sent">Apenas Enviados</SelectItem>
+                                        <SelectItem value="unanswered">Apenas Não Enviados</SelectItem>
+                                    </SelectContent>
+                                </Select>
+
+                                <div className="flex items-center space-x-2 bg-blue-500/10 border border-blue-500/20 px-3 py-2 rounded-md">
+                                    <Checkbox 
+                                        id="selectAllFolder" 
+                                        checked={selectAllFolder} 
+                                        onCheckedChange={(c) => setSelectAllFolder(!!c)} 
+                                        className="border-blue-500/50 data-[state=checked]:bg-blue-600"
+                                    />
+                                    <label htmlFor="selectAllFolder" className="text-sm font-medium text-blue-200 cursor-pointer">
+                                        Selecionar Toda a Pasta
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
                         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-white/10">
                             {folders.map(folder => (
                                 <button
                                     key={folder.name}
-                                    onClick={() => { setCurrentFolder(folder.name); setPage(1); }}
+                                    onClick={() => { setCurrentFolder(folder.name); setPage(1); setSelectAllFolder(false); }}
                                     className={cn(
                                         "flex flex-col items-start p-3 rounded-xl border min-w-[140px] transition-all",
                                         currentFolder === folder.name
@@ -184,11 +221,13 @@ export function LeadSelector({ open, onOpenChange, onConfirm, initialFolder, ini
                                 <TableRow className="border-white/5 hover:bg-transparent">
                                     <TableHead className="w-[50px] py-2">
                                         <Checkbox
-                                            checked={allPageSelected}
+                                            checked={allPageSelected || selectAllFolder}
+                                            disabled={selectAllFolder}
                                             onCheckedChange={(checked) => handleSelectAllPage(!!checked)}
                                         />
                                     </TableHead>
                                     <TableHead className="py-2">Nome / Empresa</TableHead>
+                                    <TableHead className="py-2">Status</TableHead>
                                     <TableHead className="py-2">WhatsApp</TableHead>
                                     <TableHead className="py-2">Criado</TableHead>
                                 </TableRow>
@@ -212,12 +251,12 @@ export function LeadSelector({ open, onOpenChange, onConfirm, initialFolder, ini
                                         const isSelected = selectedIds.has(lead.id)
 
                                         return (
-                                            <TableRow key={lead.id} className="border-white/5 hover:bg-white/5">
+                                            <TableRow key={lead.id} className={cn("border-white/5 hover:bg-white/5", selectAllFolder && "opacity-80")}>
                                                 <TableCell className="py-2">
                                                     <Checkbox
-                                                        checked={isSelected}
+                                                        checked={isSelected || selectAllFolder}
                                                         onCheckedChange={(checked) => handleSelectOne(lead.id, !!checked)}
-                                                        disabled={isLocked}
+                                                        disabled={isLocked || selectAllFolder}
                                                         className={isLocked ? "opacity-50 cursor-not-allowed data-[state=checked]:bg-gray-600 border-gray-600" : ""}
                                                     />
                                                 </TableCell>
@@ -226,6 +265,15 @@ export function LeadSelector({ open, onOpenChange, onConfirm, initialFolder, ini
                                                         <span>{lead.company_name || lead.full_name || "Sem nome"}</span>
                                                         {isLocked && <span className="text-[10px] text-yellow-500 uppercase font-bold tracking-wider">Já Processado</span>}
                                                     </div>
+                                                </TableCell>
+                                                <TableCell className="py-2">
+                                                    {lead.message_sent ? (
+                                                        <span className="flex items-center text-xs text-green-400 bg-green-400/10 px-2 py-1 rounded-full w-max">
+                                                            <CheckCircle2 className="w-3 h-3 mr-1" /> Enviado
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-xs text-muted-foreground">-</span>
+                                                    )}
                                                 </TableCell>
                                                 <TableCell className="py-2 text-sm">{lead.whatsapp || lead.phone || "-"}</TableCell>
                                                 <TableCell className="text-muted-foreground text-xs py-2">
@@ -269,11 +317,17 @@ export function LeadSelector({ open, onOpenChange, onConfirm, initialFolder, ini
 
                 <DialogFooter className="p-3 px-6 border-t border-white/10 bg-[#0A0A0C]">
                     <div className="flex items-center justify-between w-full">
-                        <div className="text-sm text-muted-foreground">
-                            <span className="text-white font-bold">{selectedIds.size}</span> selecionados
+                        <div className="text-sm text-muted-foreground flex items-center gap-2">
+                            {selectAllFolder ? (
+                                <span className="text-blue-400 font-bold bg-blue-500/10 px-2 py-1 rounded">Selecionando todos do filtro ({totalLeads})</span>
+                            ) : (
+                                <>
+                                    <span className="text-white font-bold">{selectedIds.size}</span> selecionados manualmente
+                                </>
+                            )}
                         </div>
                         <div className="flex gap-2">
-                            <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>Limpar</Button>
+                            <Button variant="ghost" size="sm" onClick={() => { setSelectedIds(new Set()); setSelectAllFolder(false); }}>Limpar</Button>
                             <Button size="sm" onClick={handleConfirm} className="bg-blue-600 hover:bg-blue-700 text-white">
                                 Usar Selecionados
                             </Button>

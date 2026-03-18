@@ -43,8 +43,11 @@ import {
   Pencil,
   Trash2,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Trash,
+  CheckSquare
 } from "lucide-react"
+import { Checkbox } from "@/components/ui/checkbox"
 import { supabase } from "@/lib/supabase"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
@@ -106,6 +109,12 @@ export default function LeadsPage() {
   const [selectedFolder, setSelectedFolder] = useState<string | null>("Todas")
   const [searchQuery, setSearchQuery] = useState("")
 
+  // Bulk Actions State
+  const [selectedLeads, setSelectedLeads] = useState<string[]>([])
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false)
+  const [isBulkMoving, setIsBulkMoving] = useState(false)
+  const [bulkTargetFolder, setBulkTargetFolder] = useState<string>("Sem pasta")
+
   // Form State
   const [isAddOpen, setIsAddOpen] = useState(false)
   const [newLeadName, setNewLeadName] = useState("")
@@ -126,6 +135,7 @@ export default function LeadsPage() {
   useEffect(() => {
     const delayDebounceFn = setTimeout(() => {
       setCurrentPage(1)
+      setSelectedLeads([]) // clear selection when searching
       fetchLeads()
     }, 500)
 
@@ -175,7 +185,7 @@ export default function LeadsPage() {
       if (error) throw error
 
       const counts: Record<string, number> = {}
-      data?.forEach(l => {
+      data?.forEach((l: any) => {
         const f = l.folder || "Sem pasta"
         counts[f] = (counts[f] || 0) + 1
       })
@@ -417,6 +427,90 @@ export default function LeadsPage() {
       toast.error("Erro ao salvar lead.")
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleDeleteLead = async (leadId: string) => {
+    try {
+      const { error } = await supabase
+        .from('leads')
+        .delete()
+        .eq('id', leadId)
+
+      if (error) throw error
+
+      setLeads(leads.filter(l => l.id !== leadId))
+      setSelectedLeads(selectedLeads.filter(id => id !== leadId))
+      setTotalLeads(t => Math.max(0, t - 1))
+      fetchFolderCounts()
+      toast.success("Lead excluído com sucesso.")
+    } catch (error) {
+      console.error(error)
+      toast.error("Erro ao excluir lead.")
+    }
+  }
+
+  // --- BULK ACTIONS ---
+  const handleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedLeads(leads.map(l => l.id))
+    } else {
+      setSelectedLeads([])
+    }
+  }
+
+  const handleSelectLead = (leadId: string, checked: boolean) => {
+    if (checked) {
+      setSelectedLeads(prev => [...prev, leadId])
+    } else {
+      setSelectedLeads(prev => prev.filter(id => id !== leadId))
+    }
+  }
+
+  const handleBulkDelete = async () => {
+    if (selectedLeads.length === 0) return
+    setIsBulkDeleting(true)
+    try {
+      const { error } = await supabase
+        .from('leads')
+        .delete()
+        .in('id', selectedLeads)
+
+      if (error) throw error
+
+      setLeads(leads.filter(l => !selectedLeads.includes(l.id)))
+      setTotalLeads(t => Math.max(0, t - selectedLeads.length))
+      setSelectedLeads([])
+      fetchFolderCounts()
+      toast.success(`${selectedLeads.length} leads excluídos com sucesso.`)
+    } catch (error) {
+      console.error(error)
+      toast.error("Erro ao excluir leads em lote.")
+    } finally {
+      setIsBulkDeleting(false)
+    }
+  }
+
+  const handleBulkMove = async () => {
+    if (selectedLeads.length === 0 || !bulkTargetFolder) return
+    setIsBulkMoving(true)
+    try {
+      const { error } = await supabase
+        .from('leads')
+        .update({ folder: bulkTargetFolder })
+        .in('id', selectedLeads)
+
+      if (error) throw error
+
+      setLeads(leads.map(l => selectedLeads.includes(l.id) ? { ...l, folder: bulkTargetFolder } : l))
+      setSelectedLeads([])
+      fetchFolderCounts()
+      toast.success(`${selectedLeads.length} leads movidos para "${bulkTargetFolder}".`)
+    } catch (error) {
+      console.error(error)
+      toast.error("Erro ao mover leads em lote.")
+    } finally {
+      setIsBulkMoving(false)
     }
   }
 
@@ -677,6 +771,18 @@ export default function LeadsPage() {
 
         {/* Content */}
         <CardContent>
+          {/* Header Row for Selection */}
+          {!loading && leads.length > 0 && (
+            <div className="flex items-center gap-4 py-2 px-4 mb-2 text-sm text-muted-foreground border-b border-border/50">
+              <Checkbox
+                checked={leads.length > 0 && selectedLeads.length === leads.length}
+                onCheckedChange={handleSelectAll}
+                aria-label="Selecionar todos os leads"
+              />
+              <span className="font-medium">Selecionar Todos</span>
+            </div>
+          )}
+
           {loading && !searching ? (
             <div className="flex justify-center py-8">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -686,13 +792,23 @@ export default function LeadsPage() {
               Nenhum lead encontrado.
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3 pb-8"> {/* added pb-8 to avoid overlap with bulk bar */}
               {leads.map((lead) => (
                 <div
                   key={lead.id}
-                  className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-accent/50 group"
+                  className={cn(
+                    "flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-lg border bg-card p-4 transition-colors hover:bg-accent/50 group",
+                    selectedLeads.includes(lead.id) ? "border-primary bg-primary/5" : "border-border"
+                  )}
                 >
                   <div className="flex items-center gap-4 flex-1">
+                    <div className="flex items-center pt-1 self-start sm:self-center">
+                      <Checkbox
+                        checked={selectedLeads.includes(lead.id)}
+                        onCheckedChange={(checked) => handleSelectLead(lead.id, !!checked)}
+                        aria-label={`Selecionar ${lead.full_name}`}
+                      />
+                    </div>
                     <div className="space-y-1">
                       <h3 className="font-semibold text-base">{lead.full_name}</h3>
                       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -734,6 +850,32 @@ export default function LeadsPage() {
                         </SelectContent>
                       </Select>
                     </div>
+
+                    {/* INDIVIDUAL DELETE BUTTON */}
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-red-500">
+                          <Trash className="h-4 w-4" />
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Excluir "{lead.full_name}"?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Esta ação não poderá ser desfeita. O lead será apagado do banco de dados.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                          <AlertDialogAction
+                            onClick={() => handleDeleteLead(lead.id)}
+                            className="bg-red-600 hover:bg-red-700 text-white"
+                          >
+                            Sim, Excluir
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </div>
                 </div>
               ))}
@@ -803,6 +945,74 @@ export default function LeadsPage() {
           </div>
         </div>
       </Card>
+
+      {/* FIXED BULK ACTIONS BAR */}
+      {selectedLeads.length > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-5 fade-in duration-300">
+          <div className="bg-card border border-border/50 shadow-2xl rounded-full px-6 py-3 flex items-center gap-4">
+            <div className="flex items-center gap-2 mr-4 border-r pr-6">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                {selectedLeads.length}
+              </span>
+              <span className="text-sm font-medium">Selecionados</span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <Select value={bulkTargetFolder} onValueChange={setBulkTargetFolder}>
+                <SelectTrigger className="h-9 w-[180px] bg-background">
+                  <SelectValue placeholder="Mover para pasta..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Sem pasta">Sem pasta</SelectItem>
+                  {dbFolders.map(f => (
+                    <SelectItem key={f.name} value={f.name}>{f.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              
+              <Button 
+                variant="secondary" 
+                size="sm" 
+                onClick={handleBulkMove}
+                disabled={isBulkMoving}
+              >
+                {isBulkMoving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <FolderOpen className="h-4 w-4 mr-2" />}
+                Mover
+              </Button>
+
+              <div className="w-px h-6 bg-border mx-2" />
+
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="destructive" size="sm" className="gap-2">
+                    <Trash2 className="h-4 w-4" /> Deletar Lote
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Excluir {selectedLeads.length} leads?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Esta ação excluirá permanentemente os {selectedLeads.length} contatos selecionados do banco de dados e de todas as colunas do funil. Ela não poderá ser desfeita.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                    <AlertDialogAction
+                      onClick={handleBulkDelete}
+                      className="bg-red-600 hover:bg-red-700 text-white"
+                      disabled={isBulkDeleting}
+                    >
+                      {isBulkDeleting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                      Deletar Permanentemente
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   )
 }

@@ -47,6 +47,8 @@ export function CampaignSheet({ open, onOpenChange, onSuccess, campaignToEdit }:
     const [selectedLeadsCount, setSelectedLeadsCount] = useState(0)
     const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([])
     const [lockedLeadIds, setLockedLeadIds] = useState<Set<string>>(new Set())
+    const [selectAllFolder, setSelectAllFolder] = useState(false)
+    const [messageFilter, setMessageFilter] = useState<'all' | 'sent' | 'unanswered'>('all')
 
     // Convert API days (1-7) to UI days STRINGS
     const mapDaysToUI = (days?: number[]) => {
@@ -94,8 +96,10 @@ export function CampaignSheet({ open, onOpenChange, onSuccess, campaignToEdit }:
                         const locked = leads.filter((l: any) => l.status !== 'pending' && l.status !== 'error').map((l: any) => l.lead_id)
 
                         setSelectedLeadIds(ids)
-                        setSelectedLeadsCount(ids.length)
+                        setSelectedLeadsCount(ids.length) // Could be misleading if select_all was used, but we'll stick to actual loaded ids for visual
                         setLockedLeadIds(new Set(locked))
+                        setSelectAllFolder(false) // Edit mode doesn't cleanly support re-doing select_all yet without wiping existing
+                        setMessageFilter('all')
                         console.log("Fetched leads:", ids.length, "Locked:", locked.length)
                     } catch (err) {
                         console.error("Failed to fetch campaign leads", err)
@@ -117,18 +121,22 @@ export function CampaignSheet({ open, onOpenChange, onSuccess, campaignToEdit }:
                 setSelectedLeadIds([])
                 setSelectedLeadsCount(0)
                 setLockedLeadIds(new Set())
+                setSelectAllFolder(false)
+                setMessageFilter('all')
             }
         }
     }, [open, campaignToEdit, form])
 
-    const handleLeadsSelected = (ids: string[], folderName: string) => {
+    const handleLeadsSelected = (ids: string[], folderName: string, selectAll: boolean, mFilter: 'all' | 'sent' | 'unanswered') => {
         setSelectedLeadIds(ids)
         setSelectedLeadsCount(ids.length)
         form.setValue("folder_name", folderName)
+        setSelectAllFolder(selectAll)
+        setMessageFilter(mFilter)
     }
 
     const onSubmit = async (data: CampaignForm) => {
-        if (!campaignToEdit && selectedLeadIds.length === 0 && !confirm("Nenhum lead selecionado manualmente. Deseja criar a campanha mesmo assim? (Pode não ter leads se a pasta estiver vazia)")) {
+        if (!campaignToEdit && selectedLeadIds.length === 0 && !selectAllFolder && !confirm("Nenhum lead selecionado manualmente. Deseja criar a campanha mesmo assim? (Pode não ter leads se a pasta estiver vazia)")) {
             return
         }
 
@@ -137,7 +145,9 @@ export function CampaignSheet({ open, onOpenChange, onSuccess, campaignToEdit }:
             const payload = {
                 ...data,
                 folder_name: data.folder_name || "Todas",
-                selected_lead_ids: selectedLeadIds
+                selected_lead_ids: selectAllFolder ? [] : selectedLeadIds, // Se selectAll, ignora os IDs manuais para o backend processar via SQL
+                select_all: selectAllFolder,
+                message_filter: messageFilter
             }
 
             let result
@@ -148,7 +158,7 @@ export function CampaignSheet({ open, onOpenChange, onSuccess, campaignToEdit }:
             }
 
             if (result.success) {
-                toast.success(campaignToEdit ? "Campanha atualizada!" : `Campanha criada com ${result.count} leads!`)
+                toast.success(campaignToEdit ? "Campanha atualizada!" : `Campanha criada com ${(result as any).count || 0} leads!`)
                 onSuccess()
                 onOpenChange(false)
                 if (!campaignToEdit) form.reset()
@@ -208,11 +218,13 @@ export function CampaignSheet({ open, onOpenChange, onSuccess, campaignToEdit }:
                                     <div className="flex-1">
                                         <h4 className="font-medium text-white">Selecionar Leads</h4>
                                         <p className="text-sm text-muted-foreground">
-                                            {selectedLeadsCount > 0
-                                                ? `${selectedLeadsCount} leads selecionados`
-                                                : campaignToEdit
-                                                    ? "Nenhum lead vinculado."
-                                                    : "Nenhum lead selecionado. Clique em Escolher."}
+                                            {selectAllFolder 
+                                                ? `Toda a pasta (${form.getValues("folder_name") || 'Todas'}) via filtro`
+                                                : selectedLeadsCount > 0
+                                                    ? `${selectedLeadsCount} leads selecionados`
+                                                    : campaignToEdit
+                                                        ? "Nenhum lead vinculado."
+                                                        : "Nenhum lead selecionado. Clique em Escolher."}
                                         </p>
                                     </div>
                                     <Button

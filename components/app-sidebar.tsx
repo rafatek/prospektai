@@ -15,6 +15,7 @@ import {
   LogOut,
   Megaphone,
   Brain,
+  Rocket,
 } from "lucide-react"
 import { useState, useEffect } from "react"
 import { supabase } from "@/lib/supabase"
@@ -57,6 +58,11 @@ const navigation = [
     name: "Ferramentas",
     href: "/ferramentas",
     icon: Wrench,
+  },
+  {
+    name: "Atualizações",
+    href: "/atualizacoes",
+    icon: Rocket,
   },
   {
     name: "Minha Conta",

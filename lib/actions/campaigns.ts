@@ -12,6 +12,8 @@ interface CreateCampaignData {
     min_interval_seconds: number
     max_interval_seconds: number
     selected_lead_ids?: string[]
+    select_all?: boolean
+    message_filter?: 'all' | 'sent' | 'unanswered'
 }
 
 interface UpdateCampaignData extends CreateCampaignData {
@@ -122,8 +124,8 @@ export async function createCampaign(data: CreateCampaignData) {
             revalidatePath("/campanhas")
             return { success: true, count: data.selected_lead_ids.length }
 
-        } else {
-            console.log("📥 [Server Action] Using Folder Strategy (Fallback)")
+        } else if (data.select_all) {
+            console.log("📥 [Server Action] Using Select All Strategy")
             let leadsQuery = supabase
                 .from('leads')
                 .select('id')
@@ -137,34 +139,54 @@ export async function createCampaign(data: CreateCampaignData) {
                 }
             }
 
+            if (data.message_filter === 'sent') {
+                leadsQuery = leadsQuery.eq('message_sent', true)
+            } else if (data.message_filter === 'unanswered') {
+                leadsQuery = leadsQuery.eq('message_sent', false)
+            }
+
             const { data: leads, error: leadsError } = await leadsQuery
 
             if (leadsError) console.error("Error fetching leads:", leadsError)
 
             if (leads && leads.length > 0) {
-                console.log(`📥 [Server Action] Populating ${leads.length} leads from folder...`)
-                const campaignLeads = leads.map((lead: { id: string }) => ({
-                    campaign_id: campaign.id,
-                    lead_id: lead.id,
-                    status: 'pending'
-                }))
-
-                const { error: insertError } = await supabase
-                    .from('campaign_leads')
-                    .insert(campaignLeads)
-
-                if (insertError) {
-                    console.error("❌ [Server Action] Lead Populate Error:", insertError)
-                } else {
-                    console.log("✅ [Server Action] Leads Populated Successfully")
+                console.log(`📥 [Server Action] Populating ${leads.length} leads from folder (select all)...`)
+                
+                // Process in chunks to avoid payload size limits if too many leads
+                const chunkSize = 1000
+                let totalInserted = 0
+                
+                for (let i = 0; i < leads.length; i += chunkSize) {
+                    const chunk = leads.slice(i, i + chunkSize)
+                    const campaignLeads = chunk.map((lead: { id: string }) => ({
+                        campaign_id: campaign.id,
+                        lead_id: lead.id,
+                        status: 'pending'
+                    }))
+                    
+                    const { error: insertError } = await supabase
+                        .from('campaign_leads')
+                        .insert(campaignLeads)
+                        
+                    if (insertError) {
+                        console.error("❌ [Server Action] Lead Populate Error (Chunk):", insertError)
+                    } else {
+                        totalInserted += chunk.length
+                    }
                 }
+                
+                console.log(`✅ [Server Action] Leads Populated Successfully (${totalInserted})`)
                 revalidatePath("/campanhas")
-                return { success: true, count: leads.length }
+                return { success: true, count: totalInserted }
             } else {
                 console.log("⚠️ [Server Action] No leads found to populate.")
                 revalidatePath("/campanhas")
                 return { success: true, count: 0 }
             }
+        } else {
+            console.log("⚠️ [Server Action] No selection logic provided")
+            revalidatePath("/campanhas")
+            return { success: true, count: 0 }
         }
     } catch (error: any) {
         console.error("🔥 [Server Action] Exception:", error)
@@ -172,7 +194,7 @@ export async function createCampaign(data: CreateCampaignData) {
     }
 }
 
-export async function getLeadsForSelector(page: number = 1, pageSize: number = 20, folder: string = "Todas") {
+export async function getLeadsForSelector(page: number = 1, pageSize: number = 20, folder: string = "Todas", messageFilter: 'all' | 'sent' | 'unanswered' = 'all') {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { leads: [], total: 0 }
@@ -182,6 +204,7 @@ export async function getLeadsForSelector(page: number = 1, pageSize: number = 2
         .select('*', { count: 'exact' })
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
+        .order('id', { ascending: true }) // Secundary order to fix pagination duplicates
         .range((page - 1) * pageSize, page * pageSize - 1)
 
     if (folder !== "Todas") {
@@ -190,6 +213,12 @@ export async function getLeadsForSelector(page: number = 1, pageSize: number = 2
         } else {
             query = query.eq('folder', folder)
         }
+    }
+
+    if (messageFilter === 'sent') {
+        query = query.eq('message_sent', true)
+    } else if (messageFilter === 'unanswered') {
+        query = query.eq('message_sent', false)
     }
 
     const { data: leads, count, error } = await query
@@ -343,16 +372,14 @@ export async function updateCampaign(data: UpdateCampaignData) {
                 await supabase.from('campaign_leads').insert(newRecords)
             }
 
-        } else if (new_folder_id !== currentCampaign.folder_id) {
-            // Fallback: If no manual list provided AND folder changed, revert to "All from folder" behavior
-            // This preserves old behavior if frontend doesn't send list
-            console.log("🔄 [Update] Folder changed & no list. Repopulating queue...")
+        } else if (data.select_all) {
+            console.log("🔄 [Update] Select All used. Repopulating queue...")
 
             const { error: deleteError } = await supabase
                 .from('campaign_leads')
                 .delete()
                 .eq('campaign_id', data.id)
-                .eq('status', 'pending')
+                .eq('status', 'pending') // Only remove pending
 
             if (deleteError) console.error("Error clearing old queue:", deleteError)
 
@@ -361,24 +388,49 @@ export async function updateCampaign(data: UpdateCampaignData) {
                 .select('id')
                 .eq('user_id', user.id)
 
-            if (data.folder_name !== "Todas") {
-                leadsQuery = leadsQuery.eq('folder', data.folder_name)
+            if (data.folder_name && data.folder_name !== "Todas") {
+                if (data.folder_name === "Sem pasta") {
+                    leadsQuery = leadsQuery.is('folder', null)
+                } else {
+                    leadsQuery = leadsQuery.eq('folder', data.folder_name)
+                }
             }
+
+            if (data.message_filter === 'sent') {
+                leadsQuery = leadsQuery.eq('message_sent', true)
+            } else if (data.message_filter === 'unanswered') {
+                leadsQuery = leadsQuery.eq('message_sent', false)
+            }
+
+            // Exclude already processed/error leads from re-insertion
+            const { data: existingRelations } = await supabase
+                .from('campaign_leads')
+                .select('lead_id, status')
+                .eq('campaign_id', data.id)
+                .neq('status', 'pending')
+
+            const lockedIds = new Set(existingRelations?.map(r => r.lead_id) || [])
 
             const { data: leads } = await leadsQuery
 
             if (leads && leads.length > 0) {
-                const campaignLeads = leads.map((lead: { id: string }) => ({
-                    campaign_id: data.id,
-                    lead_id: lead.id,
-                    status: 'pending'
-                }))
+                const toInsert = leads
+                    .filter((lead: { id: string }) => !lockedIds.has(lead.id))
+                    .map((lead: { id: string }) => ({
+                        campaign_id: data.id,
+                        lead_id: lead.id,
+                        status: 'pending'
+                    }))
 
-                const { error: insertError } = await supabase
-                    .from('campaign_leads')
-                    .insert(campaignLeads)
-
-                if (insertError) console.error("Error inserting new queue:", insertError)
+                // Process in chunks
+                const chunkSize = 1000
+                for (let i = 0; i < toInsert.length; i += chunkSize) {
+                    const chunk = toInsert.slice(i, i + chunkSize)
+                    const { error: insertError } = await supabase
+                        .from('campaign_leads')
+                        .insert(chunk)
+                    if (insertError) console.error("Error inserting new queue (Chunk):", insertError)
+                }
             }
         }
 

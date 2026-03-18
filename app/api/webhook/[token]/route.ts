@@ -46,6 +46,8 @@ export async function POST(
     // 1. Validate Token & User Check skipped here to avoid RLS issues with Anon Key.
     // We will let the RPC function (Security Definer) handle the token validation securely.
 
+    const folder = req.nextUrl.searchParams.get('folder') || undefined
+
     const body = await req.json()
     console.log("Webhook Body:", JSON.stringify(body).slice(0, 200)) // Log first 200 chars
     const leadsToInsert: any[] = []
@@ -132,7 +134,8 @@ export async function POST(
 
     const { data: rpcData, error: rpcError } = await supabase.rpc('process_webhook_leads', {
       p_token: token,
-      p_leads: rpcPayload
+      p_leads: rpcPayload,
+      ...(folder ? { p_folder: folder } : {})
     })
 
     if (rpcError) {

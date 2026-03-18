@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button" // existing
 import { Input } from "@/components/ui/input" // new
 import { Badge } from "@/components/ui/badge" // new
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select" // new
 import { QrCode, CheckCircle2, XCircle, RefreshCw, Smartphone, Loader2, Trash2, Webhook, Copy, RefreshCcw } from "lucide-react" // updated icons
 import { supabase } from "@/lib/supabase"
 import { toast } from "sonner"
@@ -27,6 +28,10 @@ export default function ConexoesPage() {
   // Webhook State
   const [webhookToken, setWebhookToken] = useState<string | null>(null)
   const [webhookLoading, setWebhookLoading] = useState(false)
+  
+  // Folders State
+  const [dbFolders, setDbFolders] = useState<{ id: string, name: string }[]>([])
+  const [selectedFolder, setSelectedFolder] = useState<string>("Sem pasta")
 
   // 1. Check Supabase on Mount
   useEffect(() => {
@@ -61,6 +66,7 @@ export default function ConexoesPage() {
 
     checkConnection()
     fetchWebhookToken()
+    fetchFolders()
   }, [])
 
   // Webhook Logic
@@ -80,6 +86,25 @@ export default function ConexoesPage() {
       }
     } catch (error) {
       console.error("Error fetching webhook token:", error)
+    }
+  }
+
+  const fetchFolders = async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+
+      const { data: folders, error } = await supabase
+        .from('folders')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('name')
+
+      if (!error && folders) {
+        setDbFolders(folders)
+      }
+    } catch (error) {
+      console.error("Error fetching folders:", error)
     }
   }
 
@@ -112,9 +137,20 @@ export default function ConexoesPage() {
     }
   }
 
+  const generateWebhookUrl = () => {
+    if (!webhookToken) return ""
+    let url = `${process.env.NEXT_PUBLIC_APP_URL || (typeof window !== 'undefined' ? window.location.origin : "https://app.prospektia.com")}/api/webhook/${webhookToken}`
+    
+    if (selectedFolder && selectedFolder !== "Sem pasta") {
+       url += `?folder=${encodeURIComponent(selectedFolder)}`
+    }
+    
+    return url
+  }
+
   const handleCopyWebhookUrl = () => {
-    if (!webhookToken) return
-    const url = `${process.env.NEXT_PUBLIC_APP_URL || window.location.origin}/api/webhook/${webhookToken}`
+    const url = generateWebhookUrl()
+    if (!url) return
 
     // Robust copy fallback for non-secure contexts (http)
     if (navigator.clipboard && window.isSecureContext) {
@@ -619,24 +655,49 @@ export default function ConexoesPage() {
 
           <div className="flex flex-col gap-3">
             <label className="text-sm font-medium">Sua URL de Webhook</label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Input
-                  readOnly
-                  value={webhookToken ? `${process.env.NEXT_PUBLIC_APP_URL || "https://app.prospektia.com"}/api/webhook/${webhookToken}` : "Gere um token para obter a URL"}
-                  className="bg-background pr-24 font-mono text-sm"
-                />
+            
+            <div className="bg-muted/30 p-4 rounded-lg border border-border space-y-4">
+              <div className="space-y-2">
+                <label className="text-xs text-muted-foreground">Pasta de Destino (Opcional)</label>
+                <Select value={selectedFolder} onValueChange={setSelectedFolder}>
+                  <SelectTrigger className="w-full md:w-[300px]">
+                    <SelectValue placeholder="Selecione uma pasta" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Sem pasta">Sem pasta (Padrão)</SelectItem>
+                    {dbFolders.map((folder) => (
+                      <SelectItem key={folder.id} value={folder.name}>
+                        {folder.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[10px] text-muted-foreground">
+                  Selecione a pasta para onde os novos leads capturados via webhook devem ir.
+                </p>
               </div>
-              <Button onClick={handleCopyWebhookUrl} disabled={!webhookToken} variant="outline" className="shrink-0 gap-2">
-                <Copy className="h-4 w-4" /> Copiar
-              </Button>
+
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Input
+                    readOnly
+                    value={webhookToken ? generateWebhookUrl() : "Gere um token para obter a URL"}
+                    className="bg-background pr-24 font-mono text-xs overflow-hidden text-ellipsis"
+                  />
+                </div>
+                <Button onClick={handleCopyWebhookUrl} disabled={!webhookToken} variant="outline" className="shrink-0 gap-2">
+                  <Copy className="h-4 w-4" /> Copiar Link
+                </Button>
+              </div>
             </div>
+
             {!webhookToken && (
               <Button onClick={handleGenerateWebhookToken} disabled={webhookLoading} className="w-fit gap-2">
                 <RefreshCcw className={`h-4 w-4 ${webhookLoading ? 'animate-spin' : ''}`} />
                 Gerar Token de Acesso
               </Button>
             )}
+            
             {webhookToken && (
               <div className="text-xs text-muted-foreground flex items-center justify-between">
                 <span>Token ativo e seguro.</span>
