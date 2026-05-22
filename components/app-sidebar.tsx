@@ -16,6 +16,7 @@ import {
   Megaphone,
   Brain,
   Rocket,
+  ShieldAlert,
 } from "lucide-react"
 import { useState, useEffect } from "react"
 import { supabase } from "@/lib/supabase"
@@ -81,6 +82,7 @@ export function AppSidebar() {
   const router = useRouter()
   const [openMenus, setOpenMenus] = useState<string[]>(["Agente IA", "Ferramentas"])
   const [userName, setUserName] = useState<string | null>(null)
+  const [isAdmin, setIsAdmin] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -91,7 +93,7 @@ export function AppSidebar() {
           // Tenta buscar o nome do perfil na tabela profiles
           const { data: profile, error } = await supabase
             .from('profiles')
-            .select('full_name')
+            .select('full_name, is_admin')
             .eq('id', user.id)
             .single()
 
@@ -104,6 +106,7 @@ export function AppSidebar() {
 
           console.log("Status Sidebar - Profile:", profile, "Display:", nameToDisplay)
           setUserName(nameToDisplay)
+          setIsAdmin(!!profile?.is_admin)
         }
       } catch (error) {
         console.error("Error fetching user details", error)
@@ -137,7 +140,7 @@ export function AppSidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 space-y-1 overflow-y-auto p-4">
-        {navigation.map((item) => {
+        {(isAdmin ? [...navigation, { name: "Admin", href: "/admin", icon: ShieldAlert }] : navigation).map((item) => {
           if (item.submenu) {
             const isOpen = openMenus.includes(item.name)
             const hasActiveChild = item.submenu.some((sub) => pathname === sub.href)
