@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef, useCallback } from "react"
 import { useForm } from "react-hook-form" // Assuming react-hook-form is available, or use controlled inputs
 import {
     Sheet,
@@ -11,6 +11,14 @@ import {
     SheetFooter,
     SheetClose
 } from "@/components/ui/sheet"
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+    DialogFooter
+} from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -23,10 +31,12 @@ import {
     SelectTrigger,
     SelectValue
 } from "@/components/ui/select"
-import { Loader2, Save } from "lucide-react"
+import { Loader2, Save, Image as ImageIcon, Music, Video, UploadCloud, Trash2 } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { toast } from "sonner"
 import type { AgentConfig } from "@/types/agent"
+import { uploadAgentMedia, getUserMedia, renameAgentMedia, deleteAgentMedia } from "@/lib/actions/agents"
+import { PromptEditor, PromptEditorRef } from "./prompt-editor"
 
 interface AtendimentoConfigSheetProps {
     open: boolean
@@ -36,6 +46,16 @@ interface AtendimentoConfigSheetProps {
 export function AtendimentoConfigSheet({ open, onOpenChange }: AtendimentoConfigSheetProps) {
     const [loading, setLoading] = useState(false)
     const [fetching, setFetching] = useState(true)
+
+    const [uploadingMedia, setUploadingMedia] = useState<'imagem' | 'audio' | 'video' | null>(null)
+    const [pendingMedia, setPendingMedia] = useState<{file: File, type: 'imagem' | 'audio' | 'video'} | null>(null)
+    const [mediaTitle, setMediaTitle] = useState("")
+    const [mediaLibrary, setMediaLibrary] = useState<any[]>([])
+    const [viewingMediaData, setViewingMediaData] = useState<any>(null)
+    const [editMediaTitle, setEditMediaTitle] = useState("")
+    const [isDeletingMedia, setIsDeletingMedia] = useState(false)
+    const [isRenamingMedia, setIsRenamingMedia] = useState(false)
+    const promptEditorRef = useRef<PromptEditorRef>(null)
 
     // Local state for form - simple controlled inputs
     const [config, setConfig] = useState<AgentConfig>({
@@ -52,8 +72,16 @@ export function AtendimentoConfigSheet({ open, onOpenChange }: AtendimentoConfig
     useEffect(() => {
         if (open) {
             fetchConfig()
+            fetchMediaLibrary()
         }
     }, [open])
+
+    const fetchMediaLibrary = async () => {
+        const res = await getUserMedia()
+        if (res.success && res.media) {
+            setMediaLibrary(res.media)
+        }
+    }
 
     const fetchConfig = async () => {
         setFetching(true)
@@ -91,6 +119,89 @@ export function AtendimentoConfigSheet({ open, onOpenChange }: AtendimentoConfig
             console.error(err)
         } finally {
             setFetching(false)
+        }
+    }
+
+    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>, type: 'imagem' | 'audio' | 'video') => {
+        const file = e.target.files?.[0]
+        if (!file) return
+
+        setPendingMedia({ file, type })
+        setMediaTitle("") // reset title
+        e.target.value = '' // reset input
+    }
+
+    const confirmMediaUpload = async () => {
+        if (!pendingMedia) return
+
+        const titleToUse = mediaTitle.trim() || undefined
+        const { file, type } = pendingMedia
+
+        setPendingMedia(null)
+        setUploadingMedia(type)
+        try {
+            const formData = new FormData()
+            formData.append('file', file)
+            if (titleToUse) {
+                formData.append('title', titleToUse)
+            }
+
+            const { success, publicUrl, error } = await uploadAgentMedia(formData)
+
+            if (!success || !publicUrl) throw new Error(error || "Erro ao fazer upload")
+
+            // Insert into prompt
+            promptEditorRef.current?.insertMedia(type, publicUrl, titleToUse)
+            
+            // Refresh library
+            fetchMediaLibrary()
+
+            toast.success(`Mídia adicionada com sucesso!`)
+        } catch (err) {
+            console.error(err)
+            toast.error("Erro ao fazer upload da mídia")
+        } finally {
+            setUploadingMedia(null)
+        }
+    }
+
+    const handleDeleteMedia = async () => {
+        if (!viewingMediaData) return
+        if (!confirm("Tem certeza que deseja excluir esta mídia? Ela não poderá mais ser usada em novos prompts.")) return
+
+        setIsDeletingMedia(true)
+        try {
+            const { success, error } = await deleteAgentMedia(viewingMediaData.name)
+            if (!success) throw new Error(error || "Erro ao deletar")
+            toast.success("Mídia excluída com sucesso")
+            setViewingMediaData(null)
+            fetchMediaLibrary()
+        } catch (err) {
+            console.error(err)
+            toast.error("Falha ao excluir a mídia")
+        } finally {
+            setIsDeletingMedia(false)
+        }
+    }
+
+    const handleRenameMedia = async () => {
+        if (!viewingMediaData || !editMediaTitle.trim()) return
+        if (editMediaTitle.trim() === viewingMediaData.title) return
+
+        setIsRenamingMedia(true)
+        try {
+            const { success, error } = await renameAgentMedia(viewingMediaData.name, editMediaTitle.trim())
+            if (!success) throw new Error(error || "Erro ao renomear")
+            toast.success("Nome atualizado com sucesso")
+            
+            // Note: renaming changes the file path and URL, so we must reload the library to get the new URL
+            fetchMediaLibrary()
+            setViewingMediaData(null)
+        } catch (err) {
+            console.error(err)
+            toast.error("Falha ao atualizar o nome")
+        } finally {
+            setIsRenamingMedia(false)
         }
     }
 
@@ -168,6 +279,34 @@ export function AtendimentoConfigSheet({ open, onOpenChange }: AtendimentoConfig
                                 />
                             </div>
 
+                            {/* Media Uploads */}
+                            <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl border border-white/5 bg-black/20">
+                                <div className="text-sm font-medium text-white/80">Adicionar Mídia ao Prompt:</div>
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <div className="relative">
+                                        <input type="file" id="upload-imagem" className="hidden" accept="image/*" onChange={(e) => handleFileSelect(e, 'imagem')} disabled={!!uploadingMedia} />
+                                        <Button variant="outline" className="border-blue-500/30 text-blue-400 hover:bg-blue-500/10" onClick={() => document.getElementById('upload-imagem')?.click()} disabled={!!uploadingMedia}>
+                                            {uploadingMedia === 'imagem' ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <ImageIcon className="h-4 w-4 mr-2" />}
+                                            Imagem
+                                        </Button>
+                                    </div>
+                                    <div className="relative">
+                                        <input type="file" id="upload-audio" className="hidden" accept="audio/*" onChange={(e) => handleFileSelect(e, 'audio')} disabled={!!uploadingMedia} />
+                                        <Button variant="outline" className="border-green-500/30 text-green-400 hover:bg-green-500/10" onClick={() => document.getElementById('upload-audio')?.click()} disabled={!!uploadingMedia}>
+                                            {uploadingMedia === 'audio' ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Music className="h-4 w-4 mr-2" />}
+                                            Áudio
+                                        </Button>
+                                    </div>
+                                    <div className="relative">
+                                        <input type="file" id="upload-video" className="hidden" accept="video/*" onChange={(e) => handleFileSelect(e, 'video')} disabled={!!uploadingMedia} />
+                                        <Button variant="outline" className="border-red-500/30 text-red-400 hover:bg-red-500/10" onClick={() => document.getElementById('upload-video')?.click()} disabled={!!uploadingMedia}>
+                                            {uploadingMedia === 'video' ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Video className="h-4 w-4 mr-2" />}
+                                            Vídeo
+                                        </Button>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div className="grid gap-8 md:grid-cols-2">
                                 {/* Left Column: Identity */}
                                 <div className="space-y-6">
@@ -184,13 +323,16 @@ export function AtendimentoConfigSheet({ open, onOpenChange }: AtendimentoConfig
                                     </div>
 
                                     <div className="space-y-3">
-                                        <Label className="text-base">Personalidade & Instruções (Prompt)</Label>
-                                        <Textarea
-                                            className="min-h-[300px] resize-none font-mono text-sm bg-black/20 border-white/10 focus:border-indigo-500/50 p-4 leading-relaxed"
-                                            placeholder="Descreva como o agente deve se comportar..."
-                                            value={config.personality}
-                                            onChange={(e) => setConfig({ ...config, personality: e.target.value })}
-                                        />
+                                        <div className="flex items-center justify-between">
+                                            <Label className="text-base">Personalidade & Instruções (Prompt)</Label>
+                                        </div>
+                                        <div className="rounded-xl border border-indigo-500/20 bg-black/40 overflow-hidden focus-within:ring-1 focus-within:ring-indigo-500 transition-all">
+                                            <PromptEditor
+                                                ref={promptEditorRef}
+                                                value={config.personality}
+                                                onChange={(html) => setConfig({ ...config, personality: html })}
+                                            />
+                                        </div>
                                     </div>
                                 </div>
 
@@ -258,6 +400,48 @@ export function AtendimentoConfigSheet({ open, onOpenChange }: AtendimentoConfig
                                             </div>
                                         </div>
                                     </div>
+
+                                    {/* Media Library */}
+                                    <div className="space-y-3 pt-6 border-t border-white/5">
+                                        <div className="flex items-center justify-between">
+                                            <h3 className="text-lg font-semibold text-white/80">Biblioteca de Mídias</h3>
+                                            <span className="text-xs text-white/40">Arraste para o texto</span>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+                                            {mediaLibrary.map((item) => (
+                                                <div 
+                                                    key={item.id}
+                                                    draggable
+                                                    onDragStart={(e) => {
+                                                        e.dataTransfer.setData('application/vnd.media-badge', JSON.stringify({
+                                                            type: item.type,
+                                                            url: item.url,
+                                                            title: item.title || item.name
+                                                        }))
+                                                        e.dataTransfer.effectAllowed = 'copy'
+                                                    }}
+                                                    onClick={() => {
+                                                        setViewingMediaData(item)
+                                                        setEditMediaTitle(item.title || "")
+                                                    }}
+                                                    className="flex flex-col gap-1.5 p-3 rounded-lg border border-white/10 bg-black/20 hover:bg-white/5 hover:border-indigo-500/50 cursor-pointer transition-all group select-none"
+                                                >
+                                                    <div className="flex items-center gap-2 text-white/80">
+                                                        {item.type === 'imagem' ? <ImageIcon className="h-4 w-4 text-blue-400" /> : 
+                                                         item.type === 'audio' ? <Music className="h-4 w-4 text-green-400" /> : 
+                                                         <Video className="h-4 w-4 text-red-400" />}
+                                                        <span className="text-sm font-medium truncate">{item.title || "Mídia sem título"}</span>
+                                                    </div>
+                                                    <span className="text-[10px] text-white/40 uppercase font-mono">{item.type}</span>
+                                                </div>
+                                            ))}
+                                            {mediaLibrary.length === 0 && (
+                                                <div className="col-span-2 text-center p-6 text-sm text-white/40 border border-dashed border-white/10 rounded-lg">
+                                                    Nenhuma mídia enviada ainda.
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
@@ -275,6 +459,100 @@ export function AtendimentoConfigSheet({ open, onOpenChange }: AtendimentoConfig
                     </SheetFooter>
                 </div>
             </SheetContent>
+
+            <Dialog open={!!pendingMedia} onOpenChange={(open) => !open && setPendingMedia(null)}>
+                <DialogContent className="bg-[#0A0A0C] border-white/10 sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle className="text-xl font-semibold text-white">Nome da Mídia</DialogTitle>
+                        <DialogDescription className="text-white/60">
+                            Qual o título para este arquivo? Isso ajuda você e a IA a identificar a mídia.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4">
+                        <Label htmlFor="media-title" className="text-white/80 mb-2 block">Título (ex: Prova Social 1)</Label>
+                        <Input
+                            id="media-title"
+                            value={mediaTitle}
+                            onChange={(e) => setMediaTitle(e.target.value)}
+                            placeholder="Deixe em branco para usar o nome padrão"
+                            className="bg-black/40 border-white/10 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 text-white placeholder:text-white/30"
+                            onKeyDown={(e) => e.key === 'Enter' && confirmMediaUpload()}
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button variant="ghost" onClick={() => setPendingMedia(null)} className="text-white/60 hover:text-white hover:bg-white/5">
+                            Cancelar
+                        </Button>
+                        <Button onClick={confirmMediaUpload} className="bg-indigo-600 hover:bg-indigo-700 text-white">
+                            Fazer Upload
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Media Manager Dialog */}
+            <Dialog open={!!viewingMediaData} onOpenChange={(open) => !open && setViewingMediaData(null)}>
+                <DialogContent className="bg-[#0A0A0C] border-white/10 sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle className="text-xl font-semibold text-white">Gerenciar Mídia</DialogTitle>
+                        <DialogDescription className="text-white/60">
+                            Visualize, renomeie ou exclua sua mídia.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {viewingMediaData && (
+                        <div className="py-4 space-y-6">
+                            {/* Preview Area */}
+                            <div className="w-full bg-black/40 rounded-lg border border-white/10 flex items-center justify-center p-2 min-h-[200px]">
+                                {viewingMediaData.type === 'imagem' ? (
+                                    <img src={viewingMediaData.url} alt="Preview" className="max-h-[300px] rounded object-contain" />
+                                ) : viewingMediaData.type === 'video' ? (
+                                    <video src={viewingMediaData.url} controls className="max-h-[300px] rounded w-full" />
+                                ) : (
+                                    <audio src={viewingMediaData.url} controls className="w-full" />
+                                )}
+                            </div>
+
+                            {/* Rename Area */}
+                            <div className="space-y-2">
+                                <Label htmlFor="edit-title" className="text-white/80">Nome da Mídia</Label>
+                                <div className="flex items-center gap-2">
+                                    <Input
+                                        id="edit-title"
+                                        value={editMediaTitle}
+                                        onChange={(e) => setEditMediaTitle(e.target.value)}
+                                        className="bg-black/40 border-white/10 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 text-white"
+                                        disabled={isRenamingMedia}
+                                    />
+                                    <Button 
+                                        onClick={handleRenameMedia} 
+                                        disabled={isRenamingMedia || editMediaTitle.trim() === viewingMediaData.title}
+                                        className="bg-indigo-600 hover:bg-indigo-700 text-white px-3"
+                                    >
+                                        {isRenamingMedia ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    <DialogFooter className="flex items-center justify-between sm:justify-between">
+                        <Button 
+                            variant="outline" 
+                            onClick={handleDeleteMedia} 
+                            disabled={isDeletingMedia}
+                            className="text-red-400 border-red-500/20 bg-red-500/10 hover:bg-red-500/20 hover:text-red-300"
+                        >
+                            {isDeletingMedia ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Trash2 className="h-4 w-4 mr-2" />}
+                            Excluir
+                        </Button>
+                        <Button onClick={() => setViewingMediaData(null)} variant="ghost" className="text-white/80 hover:text-white hover:bg-white/10">
+                            Fechar
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
         </Sheet>
     )
 }

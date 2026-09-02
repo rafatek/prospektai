@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { AdminUser, updateUserProfile, getUserStats } from "@/lib/actions/admin"
+import { AdminUser, updateUserProfile, getUserStats, deleteAdminUser, syncWhatsAppConnections, createLoginWebhook } from "@/lib/actions/admin"
 import {
   Table,
   TableBody,
@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
-import { Edit2, Loader2, Link2, Zap, BarChart2 } from "lucide-react"
+import { Edit2, Loader2, Link2, Zap, BarChart2, Trash2, RefreshCw, UserPlus } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -40,6 +40,69 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
   const [statsUser, setStatsUser] = useState<AdminUser | null>(null)
   const [stats, setStats] = useState<{ leads: number, campaigns: number, messagesSent: number } | null>(null)
   const [isLoadingStats, setIsLoadingStats] = useState(false)
+  const [deletingUser, setDeletingUser] = useState<AdminUser | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [isSyncing, setIsSyncing] = useState(false)
+  const [isCreatingLogin, setIsCreatingLogin] = useState(false)
+  const [newLoginData, setNewLoginData] = useState({ name: "", email: "", whatsapp: "" })
+  const [isSubmittingLogin, setIsSubmittingLogin] = useState(false)
+
+  const handleCreateLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setIsSubmittingLogin(true)
+    try {
+      const { success, error } = await createLoginWebhook(newLoginData)
+      if (success) {
+        toast.success("Login criado e dados enviados via N8N!")
+        setIsCreatingLogin(false)
+        setNewLoginData({ name: "", email: "", whatsapp: "" })
+      } else {
+        toast.error("Erro ao criar login: " + error)
+      }
+    } catch (err) {
+      toast.error("Erro inesperado.")
+    } finally {
+      setIsSubmittingLogin(false)
+    }
+  }
+
+  const handleSyncConnections = async () => {
+    setIsSyncing(true)
+    try {
+      const { success, disconnectedCount, error } = await syncWhatsAppConnections()
+      if (success) {
+        toast.success(`Integrações sincronizadas! ${disconnectedCount} conexões corrigidas.`)
+        // Refresh a página para atualizar os dados da tabela
+        window.location.reload()
+      } else {
+        toast.error("Erro ao sincronizar: " + error)
+      }
+    } catch (err) {
+      toast.error("Erro inesperado ao sincronizar.")
+    } finally {
+      setIsSyncing(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!deletingUser) return
+
+    setIsDeleting(true)
+    try {
+      const { success, error } = await deleteAdminUser(deletingUser.id)
+      if (success) {
+        setUsers(users.filter(u => u.id !== deletingUser.id))
+        toast.success("Usuário deletado com sucesso")
+        setDeletingUser(null)
+      } else {
+        toast.error("Erro ao deletar: " + error)
+      }
+    } catch (err) {
+      toast.error("Erro inesperado.")
+    } finally {
+      setIsDeleting(false)
+    }
+  }
 
   const handleViewStats = async (user: AdminUser) => {
     setStatsUser(user)
@@ -94,14 +157,67 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <Input
-          placeholder="Buscar por nome, email ou whatsapp..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="max-w-sm"
-        />
-        <div className="text-sm text-muted-foreground">
-          {filteredUsers.length} usuários
+        <div className="flex items-center gap-2">
+          <Input
+            placeholder="Buscar por nome, email ou whatsapp..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-[300px]"
+          />
+          <Button variant="outline" size="icon" onClick={handleSyncConnections} disabled={isSyncing} title="Sincronizar Integrações WP">
+            <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
+          </Button>
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="text-sm text-muted-foreground">
+            {filteredUsers.length} usuários
+          </div>
+          
+          <Dialog open={isCreatingLogin} onOpenChange={setIsCreatingLogin}>
+            <DialogTrigger asChild>
+              <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
+                <UserPlus className="mr-2 h-4 w-4" /> Criar Login
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Criar Novo Login</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleCreateLogin} className="space-y-4 pt-4">
+                <div className="space-y-2">
+                  <Label>Nome</Label>
+                  <Input
+                    required
+                    value={newLoginData.name}
+                    onChange={(e) => setNewLoginData({ ...newLoginData, name: e.target.value })}
+                    placeholder="Nome completo"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Email</Label>
+                  <Input
+                    required
+                    type="email"
+                    value={newLoginData.email}
+                    onChange={(e) => setNewLoginData({ ...newLoginData, email: e.target.value })}
+                    placeholder="email@exemplo.com"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>WhatsApp</Label>
+                  <Input
+                    required
+                    value={newLoginData.whatsapp}
+                    onChange={(e) => setNewLoginData({ ...newLoginData, whatsapp: e.target.value })}
+                    placeholder="+55 11 99999-9999"
+                  />
+                </div>
+                <Button type="submit" className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white" disabled={isSubmittingLogin}>
+                  {isSubmittingLogin ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : "Enviar para N8N"}
+                </Button>
+              </form>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
 
@@ -211,6 +327,32 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
                             </Button>
                           </form>
                         )}
+                      </DialogContent>
+                    </Dialog>
+                    
+                    <Dialog open={deletingUser?.id === user.id} onOpenChange={(open) => !open && setDeletingUser(null)}>
+                      <DialogTrigger asChild>
+                        <Button variant="ghost" size="sm" onClick={() => setDeletingUser(user)} title="Deletar Usuário" className="text-red-500 hover:text-red-700 hover:bg-red-100 dark:hover:bg-red-900/20">
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>Deletar Usuário</DialogTitle>
+                        </DialogHeader>
+                        <div className="space-y-4 pt-4">
+                          <p className="text-sm text-muted-foreground">
+                            Tem certeza que deseja deletar o usuário <strong>{deletingUser?.full_name || user.email}</strong>? Esta ação é irreversível e apagará todos os dados associados (leads, campanhas, agentes, etc).
+                          </p>
+                          <div className="flex justify-end gap-2">
+                            <Button variant="outline" onClick={() => setDeletingUser(null)} disabled={isDeleting}>
+                              Cancelar
+                            </Button>
+                            <Button variant="destructive" onClick={handleDelete} disabled={isDeleting}>
+                              {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : "Sim, deletar usuário"}
+                            </Button>
+                          </div>
+                        </div>
                       </DialogContent>
                     </Dialog>
                     </div>

@@ -40,7 +40,6 @@ export async function getAdminUsers(): Promise<{ data: AdminUser[] | null; error
     process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   )
 
-  // 1. Fetch all profiles using Admin Client to bypass RLS
   const { data: profiles, error: profilesError } = await supabaseAdmin
     .from('profiles')
     .select('*')
@@ -50,7 +49,6 @@ export async function getAdminUsers(): Promise<{ data: AdminUser[] | null; error
     return { data: null, error: profilesError.message }
   }
 
-  // 2. Fetch whatsapp connections and agents to map statuses
   const { data: wcs } = await supabaseAdmin
     .from('whatsapp_connections')
     .select('user_id, status')
@@ -109,6 +107,46 @@ export async function updateUserProfile(userId: string, data: Partial<AdminUser>
   return { success: true }
 }
 
+export async function deleteAdminUser(userId: string) {
+  const isAdmin = await checkIsAdmin()
+  if (!isAdmin) {
+    return { success: false, error: "Unauthorized" }
+  }
+
+  const supabaseAdmin = createSupabaseClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  )
+
+  try {
+    const { data: campaigns } = await supabaseAdmin.from('campaigns').select('id').eq('user_id', userId)
+    const campaignIds = campaigns?.map((c: any) => c.id) || []
+    
+    if (campaignIds.length > 0) {
+      await supabaseAdmin.from('campaign_leads').delete().in('campaign_id', campaignIds)
+    }
+
+    await supabaseAdmin.from('campaigns').delete().eq('user_id', userId)
+    await supabaseAdmin.from('leads').delete().eq('user_id', userId)
+    await supabaseAdmin.from('kanban_columns').delete().eq('user_id', userId)
+    await supabaseAdmin.from('folders').delete().eq('user_id', userId)
+    await supabaseAdmin.from('whatsapp_connections').delete().eq('user_id', userId)
+    await supabaseAdmin.from('agents_configs').delete().eq('user_id', userId)
+    
+    await supabaseAdmin.from('profiles').delete().eq('id', userId)
+
+    const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(userId)
+
+    if (authError) {
+      return { success: false, error: authError.message }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err.message || "Erro inesperado ao deletar dados do usuário" }
+  }
+}
+
 export async function getUserStats(userId: string) {
   const isAdmin = await checkIsAdmin()
   if (!isAdmin) {
@@ -121,19 +159,16 @@ export async function getUserStats(userId: string) {
   )
 
   try {
-    // 1. Contar Leads
     const { count: leadsCount } = await supabaseAdmin
       .from('leads')
       .select('id', { count: 'exact', head: true })
       .eq('user_id', userId)
 
-    // 2. Contar Campanhas
     const { count: campaignsCount } = await supabaseAdmin
       .from('campaigns')
       .select('id', { count: 'exact', head: true })
       .eq('user_id', userId)
 
-    // 3. Contar Disparos (Mensagens enviadas)
     let messagesSentCount = 0
     const { data: userCampaigns } = await supabaseAdmin
       .from('campaigns')
@@ -177,34 +212,28 @@ export async function getGlobalStats() {
   )
 
   try {
-    // Total Users
     const { count: totalUsers } = await supabaseAdmin
       .from('profiles')
       .select('id', { count: 'exact', head: true })
 
-    // Active Users
     const { count: activeUsers } = await supabaseAdmin
       .from('profiles')
       .select('id', { count: 'exact', head: true })
       .eq('subscription_status', 'active')
 
-    // Total Leads
     const { count: totalLeads } = await supabaseAdmin
       .from('leads')
       .select('id', { count: 'exact', head: true })
 
-    // Total Campaigns
     const { count: totalCampaigns } = await supabaseAdmin
       .from('campaigns')
       .select('id', { count: 'exact', head: true })
 
-    // Total Messages Sent
     const { count: totalMessagesSent } = await supabaseAdmin
       .from('campaign_leads')
       .select('id', { count: 'exact', head: true })
       .eq('status', 'sent')
 
-    // Últimos 7 dias de leads para o gráfico
     const sevenDaysAgo = new Date()
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
     
@@ -213,14 +242,12 @@ export async function getGlobalStats() {
       .select('created_at')
       .gte('created_at', sevenDaysAgo.toISOString())
 
-    // Agrupar leads por dia
     const leadsByDate = recentLeads?.reduce((acc: any, lead) => {
       const date = new Date(lead.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
       acc[date] = (acc[date] || 0) + 1
       return acc
     }, {})
 
-    // Garantir que os 7 dias existam no array, mesmo com 0
     const leadsChartData = []
     for (let i = 6; i >= 0; i--) {
       const d = new Date()
@@ -245,5 +272,106 @@ export async function getGlobalStats() {
     }
   } catch (err: any) {
     return { success: false, error: err.message || "Erro ao buscar estatísticas globais" }
+  }
+}
+
+export async function syncWhatsAppConnections() {
+  const isAdmin = await checkIsAdmin()
+  if (!isAdmin) {
+    return { success: false, error: "Unauthorized" }
+  }
+
+  const supabaseAdmin = createSupabaseClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  )
+
+  const evoUrl = process.env.NEXT_PUBLIC_EVO_URL
+  const evoApiKey = process.env.NEXT_PUBLIC_EVO_API_KEY
+
+  if (!evoUrl || !evoApiKey) {
+    return { success: false, error: "Evolution API config is missing" }
+  }
+
+  try {
+    const { data: connections, error: connError } = await supabaseAdmin
+      .from('whatsapp_connections')
+      .select('id, instance_name, status')
+
+    if (connError) throw connError
+
+    let disconnectedCount = 0
+
+    for (const conn of connections || []) {
+      if (!conn.instance_name) continue;
+
+      try {
+        const res = await fetch(`${evoUrl}/instance/connectionState/${conn.instance_name}`, {
+          headers: {
+            "apikey": evoApiKey
+          },
+          cache: "no-store"
+        })
+
+        if (!res.ok) {
+          if (conn.status === 'connected') {
+            await supabaseAdmin.from('whatsapp_connections').update({ status: 'disconnected' }).eq('id', conn.id)
+            disconnectedCount++
+          }
+          continue;
+        }
+
+        const data = await res.json()
+        const state = data?.instance?.state || "close"
+
+        if (state !== "open" && conn.status === 'connected') {
+          await supabaseAdmin.from('whatsapp_connections').update({ status: 'disconnected' }).eq('id', conn.id)
+          disconnectedCount++
+        } else if (state === "open" && conn.status !== 'connected') {
+          await supabaseAdmin.from('whatsapp_connections').update({ status: 'connected' }).eq('id', conn.id)
+        }
+      } catch (err) {
+        console.error(`Error checking instance ${conn.instance_name}:`, err)
+      }
+    }
+
+    return { success: true, disconnectedCount }
+  } catch (err: any) {
+    return { success: false, error: err.message || "Erro ao sincronizar integrações." }
+  }
+}
+
+export async function createLoginWebhook(data: { name: string, email: string, whatsapp: string }) {
+  const isAdmin = await checkIsAdmin()
+  if (!isAdmin) {
+    return { success: false, error: "Unauthorized" }
+  }
+
+  const webhookUrl = process.env.N8N_WEBHOOK_CRIAR_LOGIN
+  if (!webhookUrl) {
+    return { success: false, error: "Webhook URL não configurada no servidor." }
+  }
+
+  try {
+    const response = await fetch(webhookUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: data.name,
+        email: data.email,
+        whatsapp: data.whatsapp,
+        server_id: process.env.NEXT_PUBLIC_SERVER_ID || "app"
+      }),
+    })
+
+    if (!response.ok) {
+      throw new Error(`Erro na requisição: ${response.status}`)
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err.message || "Erro ao enviar dados para o webhook." }
   }
 }
