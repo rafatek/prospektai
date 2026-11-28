@@ -6,13 +6,16 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { CreditCard, Loader2, Save, User, Smartphone, Mail, ShieldCheck, Zap, CheckCircle2 } from "lucide-react"
+import { CreditCard, Loader2, Save, User, Smartphone, Mail, ShieldCheck, Zap, CheckCircle2, Lock, Sparkles, ArrowUpRight } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { useToast } from "@/hooks/use-toast"
 import Link from "next/link"
+import { usePlan } from "@/components/plan-provider"
+import { PLAN_FEATURES, formatPriceBRL } from "@/lib/plans"
 
 export default function ContaPage() {
   const { toast } = useToast()
+  const { currentPlan, upgradePlan, hasFeature, isAdmin, subscriptionStatus } = usePlan()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [user, setUser] = useState<any>(null)
@@ -216,39 +219,95 @@ export default function ContaPage() {
                 <Zap className="h-5 w-5 text-primary filled" />
                 <CardTitle>Plano Atual</CardTitle>
               </div>
-              <CardDescription>Detalhes da sua assinatura ativa</CardDescription>
+              <CardDescription>
+                {currentPlan?.description || "Detalhes da sua assinatura ativa"}
+              </CardDescription>
             </CardHeader>
             <CardContent className="pt-6 space-y-6">
               <div className="space-y-4">
                 <div className="flex items-center justify-between p-3 rounded-lg bg-background/40 border border-primary/5">
                   <span className="text-sm text-muted-foreground">Plano</span>
                   <Badge className="bg-primary/20 text-primary hover:bg-primary/30 border-primary/20 px-4 py-1 text-sm font-medium">
-                    Start
+                    {isAdmin ? `${currentPlan?.name || "Pro"} (Admin)` : currentPlan?.name || "Start"}
                   </Badge>
                 </div>
 
                 <div className="flex items-center justify-between p-3 rounded-lg bg-background/40 border border-primary/5">
                   <span className="text-sm text-muted-foreground">Valor</span>
-                  <span className="text-sm font-bold text-foreground">R$ 97,00<span className="text-xs font-normal text-muted-foreground">/mês</span></span>
+                  <span className="text-sm font-bold text-foreground">
+                    {currentPlan ? formatPriceBRL(currentPlan.price_cents) : "R$ 97,00"}
+                    <span className="text-xs font-normal text-muted-foreground">/mês</span>
+                  </span>
                 </div>
 
-                <div className="p-4 rounded-lg bg-primary/10 border border-primary/10">
-                  <p className="text-sm text-primary/90 leading-relaxed font-medium">
-                    ✨ Acesso total ao sistema do ProspektIA liberado.
+                {subscriptionStatus && (
+                  <div className="flex items-center justify-between p-3 rounded-lg bg-background/40 border border-primary/5">
+                    <span className="text-sm text-muted-foreground">Status</span>
+                    <Badge
+                      variant="outline"
+                      className={
+                        subscriptionStatus === "active" || subscriptionStatus === "trialing"
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                          : "border-amber-500/30 bg-amber-500/10 text-amber-400"
+                      }
+                    >
+                      {subscriptionStatus === "active" ? "Ativa" : subscriptionStatus}
+                    </Badge>
+                  </div>
+                )}
+
+                <div className="p-4 rounded-lg bg-background/40 border border-primary/10 space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                    Recursos do seu plano
                   </p>
+                  <div className="space-y-1.5">
+                    {PLAN_FEATURES.map((feat) => {
+                      const unlocked = hasFeature(feat.key)
+                      return (
+                        <div key={feat.key} className="flex items-center gap-2 text-xs">
+                          {unlocked ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                          ) : (
+                            <Lock className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0" />
+                          )}
+                          <span className={unlocked ? "text-foreground" : "text-muted-foreground line-through"}>
+                            {feat.label}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
                 </div>
               </div>
 
-              <Link
-                href={process.env.NEXT_PUBLIC_KIWIFY_CHECKOUT_URL || "#"}
-                target="_blank"
-                className="w-full block"
-              >
-                <Button variant="outline" className="w-full border-primary/20 hover:bg-primary/10 hover:text-primary transition-all duration-300 group">
-                  <CreditCard className="mr-2 h-4 w-4 group-hover:scale-110 transition-transform" />
-                  Gerenciar Assinatura
-                </Button>
-              </Link>
+              <div className="space-y-2.5">
+                {upgradePlan && upgradePlan.slug !== currentPlan?.slug && upgradePlan.checkout_url && (
+                  <Link
+                    href={upgradePlan.checkout_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full block"
+                  >
+                    <Button className="w-full font-semibold gap-2">
+                      <Sparkles className="h-4 w-4" />
+                      Fazer Upgrade para {upgradePlan.name}
+                      <ArrowUpRight className="h-4 w-4" />
+                    </Button>
+                  </Link>
+                )}
+
+                <Link
+                  href={currentPlan?.checkout_url || process.env.NEXT_PUBLIC_KIWIFY_CHECKOUT_URL || "#"}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full block"
+                >
+                  <Button variant="outline" className="w-full border-primary/20 hover:bg-primary/10 hover:text-primary transition-all duration-300 group">
+                    <CreditCard className="mr-2 h-4 w-4 group-hover:scale-110 transition-transform" />
+                    Gerenciar Assinatura
+                  </Button>
+                </Link>
+              </div>
             </CardContent>
           </Card>
         </div>

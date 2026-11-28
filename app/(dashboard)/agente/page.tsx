@@ -12,10 +12,12 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Bot, MessageSquare, Megaphone, Settings2, Power, Loader2, Calendar } from "lucide-react"
+import { Bot, MessageSquare, Megaphone, Settings2, Power, Loader2, Calendar, Lock, ArrowUpRight } from "lucide-react"
+import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import { AtendimentoConfigSheet } from "@/components/agents/atendimento-config-sheet"
 import { ProspectingConfigSheet } from "@/components/agents/prospecting-config-sheet"
+import { usePlan } from "@/components/plan-provider"
 
 // Type for card summary data
 interface AgentSummary {
@@ -24,8 +26,19 @@ interface AgentSummary {
 }
 
 export default function AgentsHubPage() {
+  const { hasFeature, upgradePlan, allPlans } = usePlan()
   const [isAtendimentoSheetOpen, setIsAtendimentoSheetOpen] = useState(false)
   const [isProspectingSheetOpen, setIsProspectingSheetOpen] = useState(false)
+
+  const canAtendimento = hasFeature("agent_atendimento")
+  const canProspeccao = hasFeature("agent_prospeccao")
+  const canAgendamento = hasFeature("agent_agendamento")
+
+  const getUpgradeHref = (feature: "agent_atendimento" | "agent_prospeccao" | "agent_agendamento") => {
+    const target =
+      allPlans.find((p) => Boolean(p.features?.[feature]) && Boolean(p.checkout_url)) || upgradePlan
+    return target?.checkout_url || process.env.NEXT_PUBLIC_KIWIFY_CHECKOUT_URL || "/conta"
+  }
 
   // Local state for dashboard cards (to show active status without opening sheet)
   const [atendimentoSummary, setAtendimentoSummary] = useState<AgentSummary | null>(null)
@@ -109,19 +122,41 @@ export default function AgentsHubPage() {
           </CardContent>
 
           <CardFooter>
-            <Button
-              className="w-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-900/20"
-              onClick={() => setIsAtendimentoSheetOpen(true)}
-            >
-              <Settings2 className="mr-2 h-4 w-4" />
-              Configurar Agente
-            </Button>
+            {canAtendimento ? (
+              <Button
+                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-900/20"
+                onClick={() => setIsAtendimentoSheetOpen(true)}
+              >
+                <Settings2 className="mr-2 h-4 w-4" />
+                Configurar Agente
+              </Button>
+            ) : (
+              <Link
+                href={getUpgradeHref("agent_atendimento")}
+                target={getUpgradeHref("agent_atendimento").startsWith("http") ? "_blank" : undefined}
+                rel={getUpgradeHref("agent_atendimento").startsWith("http") ? "noopener noreferrer" : undefined}
+                className="w-full"
+              >
+                <Button variant="outline" className="w-full border-amber-500/40 text-amber-300 hover:bg-amber-500/10">
+                  <Lock className="mr-2 h-4 w-4" />
+                  Liberar no Upgrade
+                  <ArrowUpRight className="ml-1.5 h-4 w-4" />
+                </Button>
+              </Link>
+            )}
           </CardFooter>
         </Card>
 
         {/* === CARD AGENTE PROSPECÇÃO === */}
         <Card className="relative overflow-hidden border-emerald-500/20 bg-gradient-to-b from-card to-card/50 transition-all hover:border-emerald-500/40 hover:shadow-lg hover:shadow-emerald-500/5">
-          {/* Future status badge logic here if needed */}
+          {!canProspeccao && (
+            <div className="absolute top-0 right-0 p-4">
+              <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-300">
+                <Lock className="h-3 w-3 mr-1" />
+                Plano Superior
+              </Badge>
+            </div>
+          )}
           <CardHeader className="flex flex-row items-start gap-4 space-y-0">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
               <Megaphone className="h-6 w-6" />
@@ -142,22 +177,44 @@ export default function AgentsHubPage() {
             </div>
           </CardContent>
           <CardFooter>
-            <Button
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-900/20"
-              onClick={() => setIsProspectingSheetOpen(true)}
-            >
-              <Settings2 className="mr-2 h-4 w-4" />
-              Configurar Agente
-            </Button>
+            {canProspeccao ? (
+              <Button
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-900/20"
+                onClick={() => setIsProspectingSheetOpen(true)}
+              >
+                <Settings2 className="mr-2 h-4 w-4" />
+                Configurar Agente
+              </Button>
+            ) : (
+              <Link
+                href={getUpgradeHref("agent_prospeccao")}
+                target={getUpgradeHref("agent_prospeccao").startsWith("http") ? "_blank" : undefined}
+                rel={getUpgradeHref("agent_prospeccao").startsWith("http") ? "noopener noreferrer" : undefined}
+                className="w-full"
+              >
+                <Button variant="outline" className="w-full border-amber-500/40 text-amber-300 hover:bg-amber-500/10">
+                  <Lock className="mr-2 h-4 w-4" />
+                  Liberar no Upgrade
+                  <ArrowUpRight className="ml-1.5 h-4 w-4" />
+                </Button>
+              </Link>
+            )}
           </CardFooter>
         </Card>
 
         {/* === CARD SDR AGENDAMENTO (EM BREVE) === */}
         <Card className="relative overflow-hidden border-blue-500/20 bg-gradient-to-b from-card to-card/50 transition-all opacity-80">
           <div className="absolute top-0 right-0 p-4">
-            <Badge variant="secondary" className="bg-blue-500/10 text-blue-400 border-blue-500/20">
-              Em Breve
-            </Badge>
+            {!canAgendamento ? (
+              <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-300">
+                <Lock className="h-3 w-3 mr-1" />
+                Plano Superior
+              </Badge>
+            ) : (
+              <Badge variant="secondary" className="bg-blue-500/10 text-blue-400 border-blue-500/20">
+                Em Breve
+              </Badge>
+            )}
           </div>
 
           <CardHeader className="flex flex-row items-start gap-4 space-y-0">

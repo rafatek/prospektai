@@ -13,8 +13,9 @@ import {
 } from "@/components/ui/dialog"
 import { useState, useEffect } from "react"
 import { OnboardingTour } from "@/components/onboarding-tour"
+import { usePlan } from "@/components/plan-provider"
 
-// Mapeamento de rotas para links de tutorial
+// Fallback local caso a tabela app_tutorials ainda não tenha sido populada
 const TUTORIAL_LINKS: Record<string, string> = {
   "/dashboard": "https://youtu.be/MPCgdYWaanY",
   "/leads": "https://youtu.be/8gtc47BCyjo",
@@ -36,9 +37,14 @@ const getVideoId = (url: string) => {
 
 export function AppHeader() {
   const pathname = usePathname()
+  const { tutorials } = usePlan()
 
-  // Busca o link exato ou usa um fallback (atualmente todos apontam para o mesmo vídeo de teste)
-  const videoUrl = TUTORIAL_LINKS[pathname] || TUTORIAL_LINKS["/dashboard"]
+  // Prioriza os links dinâmicos cadastrados no painel Admin e faz fallback para os padrões locais
+  const videoUrl =
+    tutorials[pathname] ||
+    TUTORIAL_LINKS[pathname] ||
+    tutorials["/dashboard"] ||
+    TUTORIAL_LINKS["/dashboard"]
   const videoId = getVideoId(videoUrl)
 
   const [showTour, setShowTour] = useState(false)

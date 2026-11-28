@@ -175,33 +175,49 @@ export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [isError, setIsError] = useState(false)
+  const [isLoading, setIsLoading] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const router = useRouter()
 
-
-
-  // Supabase client from global singleton (handled in imports)
-
-  const handleLogin = async (e: React.MouseEvent | React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isLoading) return
+
     setIsError(false)
+    setErrorMessage(null)
+    setIsLoading(true)
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    })
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      })
 
-    if (error) {
+      if (error) {
+        const msg =
+          error.message === 'Invalid login credentials'
+            ? 'E-mail ou senha inválidos.'
+            : error.message === 'Email not confirmed'
+              ? 'Seu e-mail ainda não foi confirmado.'
+              : error.message
+        setErrorMessage(msg)
+        setIsError(true)
+        setTimeout(() => {
+          setIsError(false)
+        }, 2000)
+        return
+      }
+
+      // Navegação completa garante que o middleware receba imediatamente os cookies da sessão
+      window.location.assign('/dashboard')
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Erro de conexão ao autenticar.')
       setIsError(true)
       setTimeout(() => {
         setIsError(false)
       }, 2000)
-    } else {
-      // Force refresh to ensure middleware picks up the new cookies
-      router.refresh()
-      // Wait a tick for cookies to settle then redirect
-      setTimeout(() => {
-        router.push('/dashboard')
-      }, 500)
+    } finally {
+      setIsLoading(false)
     }
   }
 
@@ -279,7 +295,8 @@ export default function LoginPage() {
               <CardDescription className="text-gray-500">Insira suas credenciais para continuar</CardDescription>
             </CardHeader>
 
-            <CardContent className="space-y-6">
+            <CardContent>
+              <form onSubmit={handleLogin} className="space-y-6">
               <div
                 className={`space-y-2 transition-all duration-700 delay-500 ${mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
                   }`}
@@ -326,16 +343,24 @@ export default function LoginPage() {
                 </div>
               </div>
 
+              {errorMessage && (
+                <p className="text-xs text-red-400 text-center bg-red-500/10 border border-red-500/20 rounded-md py-2 px-3">
+                  {errorMessage}
+                </p>
+              )}
+
               <div
                 className={`transition-all duration-700 delay-900 ${mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
                   }`}
               >
-                <Button onClick={handleLogin} className={`w-full text-white font-light tracking-wider uppercase text-sm py-6 relative overflow-hidden group transition-all duration-300 
+                <Button type="submit" disabled={isLoading} className={`w-full text-white font-light tracking-wider uppercase text-sm py-6 relative overflow-hidden group transition-all duration-300 
                   ${isError
                     ? "bg-red-600 hover:bg-red-700 shadow-[0_0_30px_rgba(220,38,38,0.6)]"
                     : "bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 hover:shadow-[0_0_30px_rgba(59,130,246,0.6)]"}
                 `}>
-                  <span className="relative z-10">{isError ? "Acesso Negado" : "Entrar no Sistema"}</span>
+                  <span className="relative z-10">
+                    {isLoading ? "Entrando..." : isError ? "Acesso Negado" : "Entrar no Sistema"}
+                  </span>
                   {!isError && (
                     <div className="absolute inset-0 bg-gradient-to-r from-purple-500 to-blue-500 translate-y-full group-hover:translate-y-0 transition-transform duration-500 ease-out" />
                   )}
@@ -362,6 +387,7 @@ export default function LoginPage() {
                   Solicitar Cadastro
                 </a>
               </p>
+              </form>
             </CardContent>
           </Card>
         </motion.div>

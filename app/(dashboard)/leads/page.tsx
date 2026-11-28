@@ -45,9 +45,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash,
-  CheckSquare
+  CheckSquare,
+  Instagram
 } from "lucide-react"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { InstagramLeadsPanel } from "@/components/instagram/instagram-leads-panel"
+import { PlanGate } from "@/components/plan-gate"
 import { supabase } from "@/lib/supabase"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
@@ -130,6 +134,16 @@ export default function LeadsPage() {
   const [isRenameOpen, setIsRenameOpen] = useState(false)
   const [renameFolderName, setRenameFolderName] = useState("")
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState("crm")
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search)
+      if (sp.get("tab") === "instagram") {
+        setActiveTab("instagram")
+      }
+    }
+  }, [])
 
   // Debounce for search
   useEffect(() => {
@@ -543,13 +557,29 @@ export default function LeadsPage() {
   return (
     // Changed: Removed h-[calc] and overflow constraints for natural document scroll
     <div className="space-y-6 pb-20">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">
-            Leads
-          </h1>
-          <p className="mt-1 text-muted-foreground">Gerencie e organize seus leads por pastas</p>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">
+              Leads
+            </h1>
+            <p className="mt-1 text-muted-foreground">Gerencie seus leads do CRM e extrações do Instagram</p>
+          </div>
+          <TabsList>
+            <TabsTrigger value="crm" className="gap-2">
+              <FolderIcon className="h-4 w-4" />
+              Leads & Pastas
+            </TabsTrigger>
+            <TabsTrigger value="instagram" className="gap-2">
+              <Instagram className="h-4 w-4 text-pink-500" />
+              Instagram (Extrações)
+            </TabsTrigger>
+          </TabsList>
         </div>
+
+        <TabsContent value="crm" className="space-y-6">
+          <PlanGate feature="crm_kanban">
+      <div className="flex items-center justify-end">
 
         <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
           <DialogTrigger asChild>
@@ -1012,6 +1042,15 @@ export default function LeadsPage() {
           </div>
         </div>
       )}
+          </PlanGate>
+        </TabsContent>
+
+        <TabsContent value="instagram">
+          <PlanGate feature="extractor_instagram">
+            <InstagramLeadsPanel campaignTargetUrl="/campanhas?tab=instagram" />
+          </PlanGate>
+        </TabsContent>
+      </Tabs>
 
     </div>
   )

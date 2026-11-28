@@ -1,9 +1,13 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, Suspense } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Plus, Megaphone, Clock, Loader2, Play, Pause, Edit, Trash2, MoreHorizontal, Rocket, CheckCircle2 } from "lucide-react"
+import { Plus, Megaphone, Clock, Loader2, Play, Pause, Edit, Trash2, MoreHorizontal, Rocket, CheckCircle2, Instagram } from "lucide-react"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { InstagramCampaignsPanel } from "@/components/instagram/instagram-campaigns-panel"
+import { PlanGate } from "@/components/plan-gate"
+import { usePlan } from "@/components/plan-provider"
 import {
     Table,
     TableBody,
@@ -44,12 +48,23 @@ interface CampaignWithStats {
 }
 
 export default function CampaignsPage() {
+    const { hasFeature } = usePlan()
     const [campaigns, setCampaigns] = useState<CampaignWithStats[]>([])
     const [loading, setLoading] = useState(true)
     const [isSheetOpen, setIsSheetOpen] = useState(false)
     const [campaignToEdit, setCampaignToEdit] = useState<CampaignWithStats | null>(null)
 
     const [activatingId, setActivatingId] = useState<string | null>(null)
+    const [activeTab, setActiveTab] = useState<string>("whatsapp")
+
+    useEffect(() => {
+        if (typeof window !== "undefined") {
+            const sp = new URLSearchParams(window.location.search)
+            if (sp.get("tab") === "instagram" || sp.get("create") === "1" || sp.get("extraction_id")) {
+                setActiveTab("instagram")
+            }
+        }
+    }, [])
 
     const fetchCampaigns = async () => {
         setLoading(true)
@@ -115,17 +130,37 @@ export default function CampaignsPage() {
                 }
             `}</style>
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-400 to-purple-500 bg-clip-text text-transparent">
                         Campanhas
                     </h1>
-                    <p className="mt-1 text-muted-foreground">Gerencie suas campanhas de prospecção agendadas</p>
+                    <p className="mt-1 text-muted-foreground">Gerencie suas campanhas de prospecção no WhatsApp e Instagram</p>
                 </div>
-                <Button onClick={handleCreate} className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700">
-                    <Plus className="mr-2 h-4 w-4" /> Nova Campanha
-                </Button>
             </div>
+
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <TabsList>
+                        <TabsTrigger value="whatsapp" className="gap-2">
+                            <Megaphone className="h-4 w-4" />
+                            WhatsApp
+                        </TabsTrigger>
+                        <TabsTrigger value="instagram" className="gap-2">
+                            <Instagram className="h-4 w-4 text-pink-500" />
+                            Instagram (Extensão)
+                        </TabsTrigger>
+                    </TabsList>
+
+                    {activeTab === "whatsapp" && hasFeature("campaigns_whatsapp") && (
+                        <Button onClick={handleCreate} className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700">
+                            <Plus className="mr-2 h-4 w-4" /> Nova Campanha
+                        </Button>
+                    )}
+                </div>
+
+                <TabsContent value="whatsapp" className="space-y-6">
+                    <PlanGate feature="campaigns_whatsapp">
 
             <Card className="border-white/10 bg-white/5 backdrop-blur-sm">
                 <CardContent className="p-0">
@@ -285,6 +320,23 @@ export default function CampaignsPage() {
                 onSuccess={fetchCampaigns}
                 campaignToEdit={campaignToEdit}
             />
+                    </PlanGate>
+                </TabsContent>
+
+                <TabsContent value="instagram">
+                    <PlanGate feature="campaigns_instagram">
+                        <Suspense
+                            fallback={
+                                <div className="flex justify-center py-12">
+                                    <Loader2 className="h-8 w-8 animate-spin text-pink-500" />
+                                </div>
+                            }
+                        >
+                            <InstagramCampaignsPanel />
+                        </Suspense>
+                    </PlanGate>
+                </TabsContent>
+            </Tabs>
         </div>
     )
 }

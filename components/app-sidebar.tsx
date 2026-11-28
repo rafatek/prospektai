@@ -17,14 +17,27 @@ import {
   Brain,
   Rocket,
   ShieldAlert,
+  Instagram,
+  Lock,
 } from "lucide-react"
 import { useState, useEffect } from "react"
 import { supabase } from "@/lib/supabase"
+import { usePlan } from "@/components/plan-provider"
+import type { PlanFeatureKey } from "@/lib/plans"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 
-const navigation = [
+interface NavigationItem {
+  name: string
+  href?: string
+  icon: any
+  feature?: PlanFeatureKey
+  anyOfFeatures?: PlanFeatureKey[]
+  submenu?: { name: string; href: string; feature?: PlanFeatureKey }[]
+}
+
+const navigation: NavigationItem[] = [
   {
     name: "Dashboard",
     href: "/dashboard",
@@ -34,21 +47,47 @@ const navigation = [
     name: "Leads",
     href: "/leads",
     icon: Users,
+    anyOfFeatures: ["crm_kanban", "extractor_instagram"],
   },
   {
     name: "CRM",
     href: "/crm",
     icon: FolderKanban,
+    feature: "crm_kanban",
   },
   {
     name: "Campanhas",
     href: "/campanhas",
     icon: Megaphone,
+    anyOfFeatures: ["campaigns_whatsapp", "campaigns_instagram"],
   },
   {
     name: "Conexões",
     href: "/conexoes",
     icon: Link2,
+    anyOfFeatures: ["connections_whatsapp", "extractor_instagram"],
+  },
+  {
+    name: "Instagram",
+    icon: Instagram,
+    anyOfFeatures: ["extractor_instagram", "campaigns_instagram"],
+    submenu: [
+      {
+        name: "Conexão & API Key",
+        href: "/instagram/conexoes",
+        feature: "extractor_instagram",
+      },
+      {
+        name: "Extrações & Leads",
+        href: "/instagram/leads",
+        feature: "extractor_instagram",
+      },
+      {
+        name: "Campanhas Direct",
+        href: "/instagram/campanhas",
+        feature: "campaigns_instagram",
+      },
+    ],
   },
   {
     name: "Agente IA",
@@ -80,7 +119,15 @@ const navigation = [
 export function AppSidebar() {
   const pathname = usePathname()
   const router = useRouter()
-  const [openMenus, setOpenMenus] = useState<string[]>(["Agente IA", "Ferramentas"])
+  const {
+    currentPlan,
+    allPlans,
+    hasFeature,
+    realIsAdmin,
+    previewPlanSlug,
+    setPreviewPlanSlug,
+  } = usePlan()
+  const [openMenus, setOpenMenus] = useState<string[]>(["Instagram", "Agente IA", "Ferramentas"])
   const [userName, setUserName] = useState<string | null>(null)
   const [isAdmin, setIsAdmin] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -140,7 +187,13 @@ export function AppSidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 space-y-1 overflow-y-auto p-4">
-        {(isAdmin ? [...navigation, { name: "Admin", href: "/admin", icon: ShieldAlert }] : navigation).map((item) => {
+        {(isAdmin || realIsAdmin ? [...navigation, { name: "Admin", href: "/admin", icon: ShieldAlert }] : navigation).map((item) => {
+          const isLocked = item.anyOfFeatures
+            ? item.anyOfFeatures.every((f) => !hasFeature(f))
+            : item.feature
+            ? !hasFeature(item.feature)
+            : false
+
           if (item.submenu) {
             const isOpen = openMenus.includes(item.name)
             const hasActiveChild = item.submenu.some((sub) => pathname === sub.href)
@@ -158,7 +211,10 @@ export function AppSidebar() {
                 >
                   <div className="flex items-center gap-3">
                     <item.icon className="h-5 w-5" />
-                    {item.name}
+                    <span>{item.name}</span>
+                    {isLocked && (
+                      <Lock className="h-3.5 w-3.5 text-amber-400" aria-label="Recurso bloqueado no plano atual" />
+                    )}
                   </div>
                   <ChevronDown className={cn("h-4 w-4 transition-transform", isOpen && "rotate-180")} />
                 </button>
@@ -166,18 +222,20 @@ export function AppSidebar() {
                   <div className="ml-8 mt-1 space-y-1">
                     {item.submenu.map((subItem) => {
                       const isActive = pathname === subItem.href
+                      const isSubLocked = subItem.feature ? !hasFeature(subItem.feature) : false
                       return (
                         <Link
                           key={subItem.href}
                           href={subItem.href}
                           className={cn(
-                            "block rounded-lg px-3 py-2 text-sm transition-colors",
+                            "flex items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors",
                             isActive
                               ? "bg-sidebar-primary text-sidebar-primary-foreground font-medium"
                               : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                           )}
                         >
-                          {subItem.name}
+                          <span>{subItem.name}</span>
+                          {isSubLocked && <Lock className="h-3 w-3 text-amber-400 shrink-0" />}
                         </Link>
                       )
                     })}
@@ -193,14 +251,17 @@ export function AppSidebar() {
               key={item.name}
               href={item.href!}
               className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                "flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                 isActive
                   ? "bg-sidebar-primary text-sidebar-primary-foreground"
                   : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               )}
             >
-              <item.icon className="h-5 w-5" />
-              {item.name}
+              <span className="flex items-center gap-3">
+                <item.icon className="h-5 w-5" />
+                {item.name}
+              </span>
+              {isLocked && <Lock className="h-3.5 w-3.5 text-amber-400" />}
             </Link>
           )
         })}
@@ -221,9 +282,37 @@ export function AppSidebar() {
                 {userName || "Usuário"}
               </p>
             )}
-            <p className="text-xs text-muted-foreground truncate">Membro Start</p>
+            <p className="text-xs text-muted-foreground truncate">
+              {previewPlanSlug
+                ? `Simulando: ${currentPlan?.name || previewPlanSlug}`
+                : isAdmin || realIsAdmin
+                ? "Administrador"
+                : `Membro ${currentPlan?.name || "Start"}`}
+            </p>
           </div>
         </div>
+
+        {(isAdmin || realIsAdmin) && allPlans.length > 0 && (
+          <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-2 space-y-1">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+              Simular Visão de Plano
+            </label>
+            <select
+              value={previewPlanSlug || "__admin__"}
+              onChange={(e) =>
+                setPreviewPlanSlug(e.target.value === "__admin__" ? null : e.target.value)
+              }
+              className="w-full rounded bg-background/80 border border-border px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="__admin__">Modo Admin (Tudo liberado)</option>
+              {allPlans.map((plan) => (
+                <option key={plan.slug} value={plan.slug}>
+                  Testar plano: {plan.name} ({plan.slug})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <Button
           variant="ghost"

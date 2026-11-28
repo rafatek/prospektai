@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { AdminUser, updateUserProfile, getUserStats, deleteAdminUser, syncWhatsAppConnections, createLoginWebhook } from "@/lib/actions/admin"
+import type { PlanRecord } from "@/lib/plans"
 import {
   Table,
   TableBody,
@@ -32,9 +33,16 @@ import {
 } from "@/components/ui/select"
 import { ScrollArea } from "@/components/ui/scroll-area"
 
-export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
+export function UsersTable({
+  initialUsers,
+  availablePlans = [],
+}: {
+  initialUsers: AdminUser[]
+  availablePlans?: PlanRecord[]
+}) {
   const [users, setUsers] = useState<AdminUser[]>(initialUsers)
   const [search, setSearch] = useState("")
+  const [planFilter, setPlanFilter] = useState<string>("all")
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null)
   const [isUpdating, setIsUpdating] = useState(false)
   const [statsUser, setStatsUser] = useState<AdminUser | null>(null)
@@ -44,8 +52,26 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
   const [isDeleting, setIsDeleting] = useState(false)
   const [isSyncing, setIsSyncing] = useState(false)
   const [isCreatingLogin, setIsCreatingLogin] = useState(false)
-  const [newLoginData, setNewLoginData] = useState({ name: "", email: "", whatsapp: "" })
+  const [newLoginData, setNewLoginData] = useState({
+    name: "",
+    email: "",
+    whatsapp: "",
+    plan_slug: availablePlans[0]?.slug || "start",
+  })
   const [isSubmittingLogin, setIsSubmittingLogin] = useState(false)
+
+  const planOptions =
+    availablePlans.length > 0
+      ? availablePlans
+      : [
+          { slug: "start", name: "Start" } as PlanRecord,
+          { slug: "pro", name: "Pro" } as PlanRecord,
+        ]
+
+  const getPlanLabel = (slug: string | null) => {
+    const normalized = (slug || "start").toLowerCase()
+    return planOptions.find((p) => p.slug === normalized)?.name || normalized.toUpperCase()
+  }
 
   const handleCreateLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -55,7 +81,12 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
       if (success) {
         toast.success("Login criado e dados enviados via N8N!")
         setIsCreatingLogin(false)
-        setNewLoginData({ name: "", email: "", whatsapp: "" })
+        setNewLoginData({
+          name: "",
+          email: "",
+          whatsapp: "",
+          plan_slug: planOptions[0]?.slug || "start",
+        })
       } else {
         toast.error("Erro ao criar login: " + error)
       }
@@ -119,11 +150,13 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
 
   const filteredUsers = users.filter((user) => {
     const searchLower = search.toLowerCase()
-    return (
+    const matchesSearch =
       (user.full_name?.toLowerCase() || "").includes(searchLower) ||
       (user.email?.toLowerCase() || "").includes(searchLower) ||
       (user.whatsapp?.toLowerCase() || "").includes(searchLower)
-    )
+    const matchesPlan =
+      planFilter === "all" || (user.plan_slug || "start").toLowerCase() === planFilter
+    return matchesSearch && matchesPlan
   })
 
   const handleUpdate = async (e: React.FormEvent) => {
@@ -137,6 +170,7 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
         email: editingUser.email,
         whatsapp: editingUser.whatsapp,
         subscription_status: editingUser.subscription_status,
+        plan_slug: editingUser.plan_slug || "start",
         server_id: editingUser.server_id,
       })
 
@@ -157,13 +191,26 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Input
             placeholder="Buscar por nome, email ou whatsapp..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-[300px]"
           />
+          <Select value={planFilter} onValueChange={setPlanFilter}>
+            <SelectTrigger className="w-[160px]">
+              <SelectValue placeholder="Filtrar plano" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os planos</SelectItem>
+              {planOptions.map((p) => (
+                <SelectItem key={p.slug} value={p.slug}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Button variant="outline" size="icon" onClick={handleSyncConnections} disabled={isSyncing} title="Sincronizar Integrações WP">
             <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
           </Button>
@@ -212,6 +259,24 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
                     placeholder="+55 11 99999-9999"
                   />
                 </div>
+                <div className="space-y-2">
+                  <Label>Plano Inicial</Label>
+                  <Select
+                    value={newLoginData.plan_slug}
+                    onValueChange={(val) => setNewLoginData({ ...newLoginData, plan_slug: val })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {planOptions.map((p) => (
+                        <SelectItem key={p.slug} value={p.slug}>
+                          {p.name} ({p.slug})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <Button type="submit" className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white" disabled={isSubmittingLogin}>
                   {isSubmittingLogin ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : "Enviar para N8N"}
                 </Button>
@@ -230,6 +295,7 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
                 <TableHead>Email</TableHead>
                 <TableHead>WhatsApp</TableHead>
                 <TableHead>Plano</TableHead>
+                <TableHead>Assinatura</TableHead>
                 <TableHead>Servidor</TableHead>
                 <TableHead>Integrações</TableHead>
                 <TableHead>Atualizado Em</TableHead>
@@ -242,6 +308,11 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
                   <TableCell className="font-medium">{user.full_name || "—"}</TableCell>
                   <TableCell>{user.email || "—"}</TableCell>
                   <TableCell>{user.whatsapp || "—"}</TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className="border-primary/40 text-primary bg-primary/10">
+                      {getPlanLabel(user.plan_slug)}
+                    </Badge>
+                  </TableCell>
                   <TableCell>
                     <Badge variant={user.subscription_status === 'active' ? 'default' : 'secondary'}>
                       {user.subscription_status || "inativo"}
@@ -299,21 +370,41 @@ export function UsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
                                 onChange={(e) => setEditingUser({ ...editingUser, whatsapp: e.target.value })}
                               />
                             </div>
-                            <div className="space-y-2">
-                              <Label>Status do Plano</Label>
-                              <Select
-                                value={editingUser.subscription_status || "inactive"}
-                                onValueChange={(val) => setEditingUser({ ...editingUser, subscription_status: val })}
-                              >
-                                <SelectTrigger>
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="active">Ativo (active)</SelectItem>
-                                  <SelectItem value="inactive">Inativo (inactive)</SelectItem>
-                                  <SelectItem value="trial">Trial (trial)</SelectItem>
-                                </SelectContent>
-                              </Select>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div className="space-y-2">
+                                <Label>Plano do Cliente</Label>
+                                <Select
+                                  value={(editingUser.plan_slug || "start").toLowerCase()}
+                                  onValueChange={(val) => setEditingUser({ ...editingUser, plan_slug: val })}
+                                >
+                                  <SelectTrigger>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {planOptions.map((p) => (
+                                      <SelectItem key={p.slug} value={p.slug}>
+                                        {p.name} ({p.slug})
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div className="space-y-2">
+                                <Label>Status da Assinatura</Label>
+                                <Select
+                                  value={editingUser.subscription_status || "inactive"}
+                                  onValueChange={(val) => setEditingUser({ ...editingUser, subscription_status: val })}
+                                >
+                                  <SelectTrigger>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="active">Ativo (active)</SelectItem>
+                                    <SelectItem value="trialing">Trial (trialing)</SelectItem>
+                                    <SelectItem value="inactive">Inativo (inactive)</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
                             </div>
                             <div className="space-y-2">
                               <Label>Servidor (ID)</Label>

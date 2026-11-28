@@ -41,7 +41,16 @@ export async function middleware(request: NextRequest) {
     }
 
     // Proteção de rotas privadas
-    const publicRoutes = ['/login', '/auth', '/favicon.ico', '/api/webhook']
+    const publicRoutes = [
+        '/login',
+        '/cadastro',
+        '/forgot-password',
+        '/update-password',
+        '/auth',
+        '/favicon.ico',
+        '/api/webhook',
+        '/api/instagram',
+    ]
     if (!user && !publicRoutes.some((route) => request.nextUrl.pathname.startsWith(route))) {
         return NextResponse.redirect(new URL('/login', request.url))
     }

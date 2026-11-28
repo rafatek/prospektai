@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button" // existing
 import { Input } from "@/components/ui/input" // new
 import { Badge } from "@/components/ui/badge" // new
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select" // new
-import { QrCode, CheckCircle2, XCircle, RefreshCw, Smartphone, Loader2, Trash2, Webhook, Copy, RefreshCcw } from "lucide-react" // updated icons
+import { QrCode, CheckCircle2, XCircle, RefreshCw, Smartphone, Loader2, Trash2, Webhook, Copy, RefreshCcw, Instagram } from "lucide-react" // updated icons
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { InstagramConnectionPanel } from "@/components/instagram/instagram-connection-panel"
+import { PlanGate } from "@/components/plan-gate"
 import { supabase } from "@/lib/supabase"
 import { toast } from "sonner"
 
@@ -32,6 +35,16 @@ export default function ConexoesPage() {
   // Folders State
   const [dbFolders, setDbFolders] = useState<{ id: string, name: string }[]>([])
   const [selectedFolder, setSelectedFolder] = useState<string>("Sem pasta")
+  const [activeTab, setActiveTab] = useState<string>("whatsapp")
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search)
+      if (sp.get("tab") === "instagram") {
+        setActiveTab("instagram")
+      }
+    }
+  }, [])
 
   // 1. Check Supabase on Mount
   useEffect(() => {
@@ -489,8 +502,23 @@ export default function ConexoesPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-balance text-3xl font-bold tracking-tight">Conexões</h1>
-        <p className="text-muted-foreground">Conecte seu WhatsApp ao nosso Agente IA.</p>
+        <p className="text-muted-foreground">Conecte seu WhatsApp, Webhooks e Extensão do Instagram ao ProspektIA.</p>
       </div>
+
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="whatsapp" className="gap-2">
+            <Smartphone className="h-4 w-4" />
+            WhatsApp & Webhook
+          </TabsTrigger>
+          <TabsTrigger value="instagram" className="gap-2">
+            <Instagram className="h-4 w-4 text-pink-500" />
+            Instagram (Extensão)
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="whatsapp" className="space-y-6">
+          <PlanGate feature="connections_whatsapp">
 
       <div className="grid gap-6 md:grid-cols-2">
         {/* WhatsApp Connection Card */}
@@ -715,6 +743,15 @@ export default function ConexoesPage() {
           </div>
         </CardContent>
       </Card>
+          </PlanGate>
+        </TabsContent>
+
+        <TabsContent value="instagram">
+          <PlanGate feature="extractor_instagram">
+            <InstagramConnectionPanel />
+          </PlanGate>
+        </TabsContent>
+      </Tabs>
 
       <style jsx>{`
         @keyframes scan {

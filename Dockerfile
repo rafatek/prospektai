@@ -40,10 +40,18 @@ COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+# Diretório persistente na VPS para upload de extensões, imagens e ferramentas (cota padrão de 50 GB)
+RUN mkdir -p /app/storage/tools /app/storage/images && chown -R nextjs:nodejs /app/storage
+
 USER nextjs
 
 EXPOSE 3000
 
 ENV PORT=3000
+ENV TOOLS_UPLOAD_DIR=/app/storage/tools
+ENV TOOLS_IMAGES_DIR=/app/storage/images
+ENV TOOLS_MAX_STORAGE_GB=50
+
+VOLUME ["/app/storage"]
 
 CMD ["node", "server.js"]

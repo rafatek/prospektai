@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr"
 import { cookies } from "next/headers"
 import { KanbanBoard } from "@/components/crm/kanban-board"
+import { PlanGate } from "@/components/plan-gate"
 import { Column, Lead, Label } from "@/types/kanban"
 import { redirect } from "next/navigation"
 
@@ -108,7 +109,9 @@ export default async function CRMPage() {
       </div>
 
       <div className="flex-1 overflow-hidden bg-[#0A0A0C] border border-white/5 rounded-xl p-4 shadow-inner">
-        <KanbanBoard initialColumns={columns} />
+        <PlanGate feature="crm_kanban">
+          <KanbanBoard initialColumns={columns} />
+        </PlanGate>
       </div>
     </div>
   )
