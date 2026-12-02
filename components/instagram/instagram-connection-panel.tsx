@@ -62,7 +62,7 @@ interface InstagramAccount {
 }
 
 const EXTENSION_DOWNLOAD_URL =
-  process.env.NEXT_PUBLIC_INSTAGRAM_EXTENSION_URL || "/downloads/prospektia-insta.zip"
+  process.env.NEXT_PUBLIC_INSTAGRAM_EXTENSION_URL || "/downloads/ProspektIA-Insta.crx"
 
 export function InstagramConnectionPanel() {
   const { tools } = usePlan()
@@ -362,10 +362,11 @@ export function InstagramConnectionPanel() {
                 <div className="text-sm">
                   <p className="font-medium">Baixe e instale a extensão no Chrome</p>
                   <p className="text-xs text-muted-foreground">
-                    Extraia o arquivo <code className="text-foreground">.zip</code>, acesse{" "}
-                    <code className="text-foreground">chrome://extensions</code>, ative o{" "}
-                    <strong>Modo do desenvolvedor</strong> e clique em{" "}
-                    <strong>Carregar sem compactação</strong>.
+                    Acesse <code className="text-foreground">chrome://extensions</code>, ative o{" "}
+                    <strong>Modo do desenvolvedor</strong> e arraste o arquivo{" "}
+                    <code className="text-foreground">.crx</code> baixado para dentro da página (ou
+                    extraia e clique em <strong>Carregar sem compactação</strong> caso use{" "}
+                    <code className="text-foreground">.zip</code>).
                   </p>
                 </div>
               </div>

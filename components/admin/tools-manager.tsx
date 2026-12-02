@@ -596,7 +596,7 @@ export function ToolsManager() {
                   <Input
                     value={externalUrl}
                     onChange={(e) => setExternalUrl(e.target.value)}
-                    placeholder="https://... ou /downloads/prospektia-insta.zip"
+                    placeholder="https://... ou /downloads/ProspektIA-Insta.crx"
                   />
                 </div>
               )}

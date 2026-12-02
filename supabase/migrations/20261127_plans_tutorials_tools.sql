@@ -186,9 +186,9 @@ VALUES
     'Extração ilimitada de empresas direto do Google Maps.',
     '/maps.png',
     'BESTSELLER',
-    '1.0.0',
+    '2.0.0',
     'external',
-    'https://prospektia.com/download/extensao-google-maps.crx',
+    '/downloads/extensao-google-maps-2.0.crx',
     'https://youtu.be/geZAy3I2jZs',
     'extractor_maps',
     1
@@ -201,7 +201,7 @@ VALUES
     'POPULAR',
     '1.0.0',
     'external',
-    '/downloads/prospektia-insta.zip',
+    '/downloads/ProspektIA-Insta.crx',
     'https://youtu.be/4f56NtAHLko',
     'extractor_instagram',
     2
@@ -214,7 +214,7 @@ VALUES
     'NOVO',
     '1.0.0',
     'external',
-    'https://prospektia.com/download/Prospektia-CNPJ-Extrator-Leads.crx',
+    '/downloads/Prospektia-CNPJ-Extrator-Leads.crx',
     'https://youtu.be/HxExnT3ooSU',
     'extractor_cnpj',
     3

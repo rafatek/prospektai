@@ -28,7 +28,8 @@ export default function FerramentasPage() {
             tool.download_type === "vps" && tool.file_name
               ? `/api/tools/download/${encodeURIComponent(tool.file_name)}`
               : tool.external_url || "#"
-          const isExternalDownload = tool.download_type !== "vps"
+          const isExternalUrl = tool.download_type !== "vps" && !downloadHref.startsWith("/")
+          const isDirectDownload = tool.download_type === "vps" || downloadHref.startsWith("/")
 
           const targetUpgrade =
             (tool.required_feature &&
@@ -75,9 +76,15 @@ export default function FerramentasPage() {
                     {unlocked ? (
                       <a
                         href={downloadHref}
-                        download={tool.download_type === "vps" ? tool.file_name || true : undefined}
-                        target={isExternalDownload ? "_blank" : undefined}
-                        rel={isExternalDownload ? "noopener noreferrer" : undefined}
+                        download={
+                          tool.download_type === "vps"
+                            ? tool.file_name || true
+                            : isDirectDownload
+                            ? true
+                            : undefined
+                        }
+                        target={isExternalUrl ? "_blank" : undefined}
+                        rel={isExternalUrl ? "noopener noreferrer" : undefined}
                       >
                         <Button className="w-full relative bg-primary text-primary-foreground hover:bg-primary/90 font-bold shadow-[0_0_20px_rgba(37,99,235,0.3)] hover:shadow-[0_0_30px_rgba(37,99,235,0.5)] transition-shadow">
                           <Download className="mr-2 h-4 w-4" />
