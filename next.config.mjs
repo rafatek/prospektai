@@ -22,6 +22,15 @@ const nextConfig = {
   async headers() {
     return [
       {
+        source: '/downloads/:file*.crx',
+        headers: [
+          {
+            key: 'Content-Type',
+            value: 'application/x-chrome-extension',
+          },
+        ],
+      },
+      {
         source: '/:path*',
         headers: [
           {

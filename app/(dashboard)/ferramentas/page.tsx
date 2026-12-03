@@ -28,8 +28,9 @@ export default function FerramentasPage() {
             tool.download_type === "vps" && tool.file_name
               ? `/api/tools/download/${encodeURIComponent(tool.file_name)}`
               : tool.external_url || "#"
-          const isExternalUrl = tool.download_type !== "vps" && !downloadHref.startsWith("/")
-          const isDirectDownload = tool.download_type === "vps" || downloadHref.startsWith("/")
+          const isCrxFile = downloadHref.toLowerCase().split("?")[0].endsWith(".crx")
+          const isExternalUrl = (tool.download_type !== "vps" && !downloadHref.startsWith("/")) || isCrxFile
+          const isDirectDownload = !isCrxFile && (tool.download_type === "vps" || downloadHref.startsWith("/"))
 
           const targetUpgrade =
             (tool.required_feature &&
@@ -77,7 +78,9 @@ export default function FerramentasPage() {
                       <a
                         href={downloadHref}
                         download={
-                          tool.download_type === "vps"
+                          isCrxFile
+                            ? undefined
+                            : tool.download_type === "vps"
                             ? tool.file_name || true
                             : isDirectDownload
                             ? true

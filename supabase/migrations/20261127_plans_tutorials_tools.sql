@@ -218,5 +218,18 @@ VALUES
     'https://youtu.be/HxExnT3ooSU',
     'extractor_cnpj',
     3
+  ),
+  (
+    'prospektia-insta',
+    'ProspektIA-Insta',
+    'Extração de leads, disparo de mensagens na DM e Stories e comentários automáticos no Instagram.',
+    '/prospektia-insta.jpg',
+    'NOVO',
+    '1.0.0',
+    'external',
+    '/downloads/ProspektIA-Insta.crx',
+    'https://youtu.be/4f56NtAHLko',
+    'extractor_instagram',
+    4
   )
 ON CONFLICT (slug) DO NOTHING;

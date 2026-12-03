@@ -93,6 +93,24 @@ const DEFAULT_TOOLS: AppToolRecord[] = [
     is_active: true,
     sort_order: 3,
   },
+  {
+    id: "default-prospektia-insta",
+    slug: "prospektia-insta",
+    name: "ProspektIA-Insta",
+    description:
+      "Extração de leads, disparo de mensagens na DM e Stories e comentários automáticos no Instagram.",
+    image_url: "/prospektia-insta.jpg",
+    tag: "NOVO",
+    version: "1.0.0",
+    download_type: "external",
+    file_name: null,
+    file_size_bytes: 0,
+    external_url: "/downloads/ProspektIA-Insta.crx",
+    tutorial_youtube_url: "https://youtu.be/4f56NtAHLko",
+    required_feature: "extractor_instagram",
+    is_active: true,
+    sort_order: 4,
+  },
 ]
 
 const PREVIEW_STORAGE_KEY = "prospektia_admin_preview_plan"

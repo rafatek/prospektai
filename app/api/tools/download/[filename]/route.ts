@@ -80,15 +80,21 @@ export async function GET(
 
     const nodeStream = fs.createReadStream(fullPath)
     const webStream = Readable.toWeb(nodeStream) as ReadableStream
+    const isCrx = safeName.toLowerCase().endsWith(".crx")
+
+    const headers: Record<string, string> = {
+      "Content-Type": isCrx ? "application/x-chrome-extension" : "application/octet-stream",
+      "Content-Length": String(stat.size),
+      "Cache-Control": "private, no-store",
+    }
+
+    if (!isCrx) {
+      headers["Content-Disposition"] = `attachment; filename="${safeName.replace(/"/g, "")}"`
+    }
 
     return new NextResponse(webStream, {
       status: 200,
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Disposition": `attachment; filename="${safeName.replace(/"/g, "")}"`,
-        "Content-Length": String(stat.size),
-        "Cache-Control": "private, no-store",
-      },
+      headers,
     })
   } catch {
     return NextResponse.json({ error: "Arquivo não encontrado na VPS" }, { status: 404 })

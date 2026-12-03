@@ -66,13 +66,21 @@ const EXTENSION_DOWNLOAD_URL =
 
 export function InstagramConnectionPanel() {
   const { tools } = usePlan()
-  const instagramTool = tools.find((t) => t.slug === "instagram")
-  const extensionDownloadUrl =
+  // Prioriza a ferramenta "prospektia-insta" (sincronizada com /ferramentas e /admin); fallback para "instagram"
+  const instagramTool =
+    tools.find((t) => t.slug === "prospektia-insta") ||
+    tools.find((t) => t.slug === "instagram")
+  const rawExtensionDownloadUrl =
     instagramTool?.download_type === "vps" && instagramTool.file_name
       ? `/api/tools/download/${encodeURIComponent(instagramTool.file_name)}`
       : instagramTool?.external_url || EXTENSION_DOWNLOAD_URL
+  const extensionDownloadUrl =
+    rawExtensionDownloadUrl === "/downloads/prospektia-insta.zip"
+      ? "/downloads/ProspektIA-Insta.crx"
+      : rawExtensionDownloadUrl
   const isVpsExtensionDownload =
     instagramTool?.download_type === "vps" && Boolean(instagramTool.file_name)
+  const isCrxExtension = extensionDownloadUrl.toLowerCase().split("?")[0].endsWith(".crx")
 
   const [keys, setKeys] = useState<ApiKeyItem[]>([])
   const [accounts, setAccounts] = useState<InstagramAccount[]>([])
@@ -360,13 +368,13 @@ export function InstagramConnectionPanel() {
                   1
                 </div>
                 <div className="text-sm">
-                  <p className="font-medium">Baixe e instale a extensão no Chrome</p>
+                  <p className="font-medium">Baixe e instale a extensão (.crx) no navegador</p>
                   <p className="text-xs text-muted-foreground">
-                    Acesse <code className="text-foreground">chrome://extensions</code>, ative o{" "}
-                    <strong>Modo do desenvolvedor</strong> e arraste o arquivo{" "}
-                    <code className="text-foreground">.crx</code> baixado para dentro da página (ou
-                    extraia e clique em <strong>Carregar sem compactação</strong> caso use{" "}
-                    <code className="text-foreground">.zip</code>).
+                    Clique no botão abaixo para baixar/instalar o arquivo{" "}
+                    <code className="text-foreground">.crx</code>. Caso o navegador salve o arquivo em vez de instalar direto, abra{" "}
+                    <code className="text-foreground">chrome://extensions</code>, ative o{" "}
+                    <strong>Modo do desenvolvedor</strong> e arraste o{" "}
+                    <code className="text-foreground">ProspektIA-Insta.crx</code> para dentro da página.
                   </p>
                 </div>
               </div>
@@ -399,18 +407,53 @@ export function InstagramConnectionPanel() {
               </div>
             </div>
 
-            <a
-              href={extensionDownloadUrl}
-              download={isVpsExtensionDownload ? instagramTool?.file_name || true : true}
-              target={!isVpsExtensionDownload && extensionDownloadUrl.startsWith("http") ? "_blank" : undefined}
-              rel={!isVpsExtensionDownload && extensionDownloadUrl.startsWith("http") ? "noopener noreferrer" : undefined}
-              className="block"
-            >
-              <Button className="w-full gap-2 bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-700 hover:to-purple-700 text-white">
-                <Download className="h-4 w-4" />
-                Baixar Extensão ProspektIA-Insta
-              </Button>
-            </a>
+            <div className="space-y-2">
+              <a
+                href={extensionDownloadUrl}
+                download={
+                  isCrxExtension
+                    ? undefined
+                    : isVpsExtensionDownload
+                    ? instagramTool?.file_name || true
+                    : true
+                }
+                target={isCrxExtension || (!isVpsExtensionDownload && extensionDownloadUrl.startsWith("http")) ? "_blank" : undefined}
+                rel={isCrxExtension || (!isVpsExtensionDownload && extensionDownloadUrl.startsWith("http")) ? "noopener noreferrer" : undefined}
+                className="block"
+              >
+                <Button className="w-full gap-2 bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-700 hover:to-purple-700 text-white">
+                  <Download className="h-4 w-4" />
+                  {isCrxExtension
+                    ? `Baixar / Instalar ${instagramTool?.name || "ProspektIA-Insta"}${instagramTool?.version ? ` v${instagramTool.version}` : ""} (.crx)`
+                    : `Baixar ${instagramTool?.name || "Extensão ProspektIA-Insta"}${instagramTool?.version ? ` v${instagramTool.version}` : ""}`}
+                </Button>
+              </a>
+
+              {isCrxExtension && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <a
+                    href={extensionDownloadUrl}
+                    download={instagramTool?.file_name || "ProspektIA-Insta.crx"}
+                    className="text-muted-foreground hover:text-foreground underline underline-offset-4"
+                  >
+                    Salvar arquivo .crx manualmente
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyTextWithToast(
+                        "chrome://extensions",
+                        "Endereço chrome://extensions copiado! Cole na barra do navegador."
+                      )
+                    }
+                    className="text-primary hover:underline underline-offset-4 flex items-center gap-1"
+                  >
+                    <Copy className="h-3 w-3" />
+                    Copiar chrome://extensions
+                  </button>
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>
